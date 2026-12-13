@@ -80,6 +80,10 @@
     return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
   }
 
+  function formatLong(d) {
+    return (d.getFullYear ? d : new Date()).toDateString();
+  }
+
   function todayISO() { return toISO(new Date()); }
 
   function addDays(d, n) {
@@ -167,22 +171,26 @@
 
   function entriesOn(dateISO) {
     return view().entries
-      .filter(function (e) { return e.date === dateISO; })
+      .filter(function (e) { return e.date === dateISO && !e.cover; })
       .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
   }
 
   function countOn(dateISO) { return entriesOn(dateISO).length; }
 
-  function addEntry(dateISO) {
+  function addEntry(dateISO, name, studentId) {
     if (countOn(dateISO) >= MAX_PER_DAY) return null;
+    var student = findOrCreateStudent(name, studentId);
     var entry = {
       id: uid('entry'),
       date: dateISO,
-      studentName: '',
-      studentId: '',
+      studentRef: student.id,
+      studentName: String(name || '').trim(),
+      studentId: String(studentId || '').trim(),
       lessonCode: '',
       lessonTitle: '',
       notes: '',
+      status: 'attended',
+      statusAt: 0,
       reportId: null,
       createdAt: Date.now(),
       updatedAt: Date.now()
@@ -191,6 +199,53 @@
     save();
     return entry;
   }
+
+  function addCoverEntry(name, studentId) {
+    var student = findOrCreateStudent(name, studentId);
+    var entry = {
+      id: uid('entry'),
+      date: todayISO(),
+      cover: true,
+      studentRef: student.id,
+      studentName: String(name || '').trim(),
+      studentId: String(studentId || '').trim(),
+      lessonCode: '',
+      lessonTitle: '',
+      notes: '',
+      status: 'attended',
+      statusAt: 0,
+      reportId: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+    state.entries.push(entry);
+    save();
+    return entry;
+  }
+
+  function coverEntriesForWeek(weekStartISO) {
+    var start = weekStartISO;
+    var end = toISO(addDays(fromISO(weekStartISO), 6));
+    return view().entries
+      .filter(function (e) { return e && e.cover && e.date >= start && e.date <= end; })
+      .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+  }
+
+  function entryStatus(entry) {
+    return entry && (entry.status === 'absent' || entry.status === 'frozen') ? entry.status : 'attended';
+  }
+
+  function setEntryStatus(id, status) {
+    var entry = getEntry(id);
+    if (!entry) return null;
+    var next = (status === 'absent' || status === 'frozen') ? status : 'attended';
+    entry.status = next;
+    entry.statusAt = next === 'attended' ? 0 : Date.now();
+    entry.updatedAt = Date.now();
+    save();
+    return entry;
+  }
+
 
   function getEntry(id) {
     return view().entries.filter(function (e) { return e.id === id; })[0] || null;
@@ -249,6 +304,24 @@
     return student;
   }
 
+  function setStudentPhoto(studentId, photo) {
+    var student = state.students.filter(function (s) { return s.id === studentId; })[0];
+    if (!student) return null;
+    if (photo && photo.dataUrl) {
+      student.photo = {
+        dataUrl: String(photo.dataUrl),
+        w: Number(photo.w) || 0,
+        h: Number(photo.h) || 0,
+        bytes: Number(photo.bytes) || 0,
+        at: Number(photo.at) || Date.now()
+      };
+    } else {
+      delete student.photo;
+    }
+    save();
+    return student;
+  }
+
   function getStudent(id) {
     return view().students.filter(function (s) { return s.id === id; })[0] || null;
   }
@@ -293,6 +366,93 @@
     state.reports = state.reports.filter(function (r) { return r.id !== id; });
     state.entries.forEach(function (e) { if (e.reportId === id) e.reportId = null; });
     save();
+  }
+
+  function entriesForStudent(studentId) {
+    var student = getStudent(studentId);
+    var list = view().entries.filter(function (e) {
+      if (!e) return false;
+      if (e.studentRef) return e.studentRef === studentId;
+      if (!student) return false;
+      if (student.studentId && normId(e.studentId) === normId(student.studentId)) return true;
+      return normName(e.studentName) === normName(student.name);
+    });
+    list.sort(function (a, b) { return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); });
+    return list;
+  }
+
+  function attendanceFor(studentId) {
+    var seen = {};
+    var items = entriesForStudent(studentId).map(function (e) {
+      if (e.reportId) seen[e.reportId] = true;
+      return {
+        id: e.id,
+        date: e.date,
+        status: entryStatus(e),
+        reportId: e.reportId || null,
+        lessonCode: e.lessonCode,
+        lessonTitle: e.lessonTitle,
+        cover: !!e.cover,
+        hasEntry: true
+      };
+    });
+
+    /* ملفات قديمة أو ريبورتات اتولدت قبل السيشنات: بتظهر كسيشن حاضر */
+    reportsForStudent(studentId).forEach(function (r) {
+      if (!r || seen[r.id]) return;
+      items.push({
+        id: '',
+        date: r.date,
+        status: 'attended',
+        reportId: r.id,
+        lessonCode: r.lessonCode,
+        lessonTitle: r.lessonTitle,
+        cover: !!r.cover,
+        hasEntry: false
+      });
+    });
+
+    items.sort(function (a, b) {
+      if (a.date === b.date) return 0;
+      return a.date < b.date ? 1 : -1;
+    });
+
+    var missed = 0;
+    var run = 0;
+    var counting = true;
+    items.forEach(function (it) {
+      if (it.status !== 'attended') {
+        missed += 1;
+        if (counting) run += 1;
+      } else {
+        counting = false;
+      }
+    });
+
+    return {
+      items: items,
+      total: items.length,
+      missed: missed,
+      missedRun: run,
+      lastStatus: items.length ? items[0].status : null,
+      lastDate: items.length ? items[0].date : null,
+      recurring: missed >= 2
+    };
+  }
+
+
+  function deleteStudent(studentId) {
+    var student = getStudent(studentId);
+    if (!student) return false;
+    var kill = {};
+    entriesForStudent(studentId).forEach(function (e) { kill[e.id] = true; });
+    state.students = state.students.filter(function (s) { return s.id !== studentId; });
+    state.entries = state.entries.filter(function (e) { return !kill[e.id]; });
+    state.reports = state.reports.filter(function (r) {
+      return r.studentRef !== studentId && !(student.studentId && normId(r.studentCode) === normId(student.studentId));
+    });
+    save();
+    return true;
   }
 
   /* ---------- aggregation for the student dashboard ---------- */
@@ -370,14 +530,23 @@
     formatDay: formatDay,
     formatFull: formatFull,
     formatRange: formatRange,
+    formatLong: formatLong,
     entriesOn: entriesOn,
     countOn: countOn,
     addEntry: addEntry,
+    addCoverEntry: addCoverEntry,
+    coverEntriesForWeek: coverEntriesForWeek,
     getEntry: getEntry,
+    entryStatus: entryStatus,
+    setEntryStatus: setEntryStatus,
+    entriesForStudent: entriesForStudent,
+    attendanceFor: attendanceFor,
+    deleteStudent: deleteStudent,
     updateEntry: updateEntry,
     removeEntry: removeEntry,
     findOrCreateStudent: findOrCreateStudent,
     getStudent: getStudent,
+    setStudentPhoto: setStudentPhoto,
     listStudents: listStudents,
     saveReport: saveReport,
     getReport: getReport,
