@@ -25,6 +25,7 @@
   function render(html) {
     appEl.innerHTML = html;
     growNotes();
+    if (window.Cells) Cells.afterRender();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
@@ -36,22 +37,7 @@
   }
 
   function copyText(text) {
-    function fallback() {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.top = '-2000px';
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); } catch (e) { /* ignore */ }
-      document.body.removeChild(ta);
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).catch(fallback);
-    }
-    fallback();
-    return Promise.resolve();
+    return Views.copyText(text);
   }
 
   function busy(btn, on, label) {
@@ -89,12 +75,127 @@
     });
   }
 
+
+  /* ---------- export, wipe, archive ---------- */
+
+  function fileSlug(name) {
+    var s = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return s || 'tutor';
+  }
+
+  function exportData() {
+    var snap = Store.snapshot();
+    var payload = {
+      app: 'ischool-session-reports',
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      tutorName: snap.tutor.name || '',
+      students: snap.students,
+      entries: snap.entries,
+      reports: snap.reports
+    };
+    var json = JSON.stringify(payload, null, 2);
+    var blob = new Blob([json], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'ischool-reports-' + fileSlug(payload.tutorName) + '-' + Store.todayISO() + '.json';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    toast(t('exportDone'));
+  }
+
+  function openWipe() {
+    closeWipe();
+    var wrap = document.createElement('div');
+    wrap.className = 'modal';
+    wrap.id = 'wipe-modal';
+    wrap.innerHTML =
+      '<div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="wipe-title">' +
+      '<div class="modal-head"><h2 id="wipe-title">' + t('wipeModalTitle') + '</h2>' +
+      '<button class="icon-btn" type="button" data-action="wipe-cancel" aria-label="' + t('wipeCancel') + '">' + Views.icon('close') + '</button></div>' +
+      '<div class="modal-body">' +
+      '<p class="wipe-warn">' + t('wipeWarn1') + '</p>' +
+      '<p class="wipe-warn">' + t('wipeWarn2') + '</p>' +
+      '<div class="field"><label for="wipe-pw">' + t('wipePwLabel') + '</label>' +
+      '<input class="input" id="wipe-pw" type="password" autocomplete="current-password"></div>' +
+      '<div class="error-text" id="wipe-msg"></div>' +
+      '</div>' +
+      '<div class="modal-foot">' +
+      '<button class="btn btn-ghost" type="button" data-action="wipe-cancel">' + t('wipeCancel') + '</button>' +
+      '<button class="btn btn-danger" type="button" data-action="wipe-confirm">' + t('wipeConfirm') + '</button>' +
+      '</div></div>';
+    wrap.addEventListener('click', function (ev) { if (ev.target === wrap) closeWipe(); });
+    document.body.appendChild(wrap);
+    document.body.classList.add('modal-lock');
+    var input = document.getElementById('wipe-pw');
+    if (input) input.focus();
+  }
+
+  function closeWipe() {
+    var el = document.getElementById('wipe-modal');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    document.body.classList.remove('modal-lock');
+  }
+
+  function confirmWipe(btn) {
+    var input = document.getElementById('wipe-pw');
+    var msg = document.getElementById('wipe-msg');
+    if (!input || !msg) return;
+    busy(btn, true, t('working'));
+    Store.verifyPassword(input.value).then(function (ok) {
+      busy(btn, false);
+      if (!ok) {
+        msg.textContent = t('errPwWrong');
+        input.value = '';
+        input.focus();
+        return;
+      }
+      closeWipe();
+      Store.clearAll();
+      toast(t('wipeDone'));
+      if (location.hash !== '#/setup') location.hash = '#/setup';
+      route();
+    });
+  }
+
+  function readArchiveFile(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      if (Archive.load(String(reader.result || ''))) {
+        route();
+      } else {
+        var errEl = document.getElementById('archive-error');
+        if (errEl) errEl.textContent = Archive.lastError();
+      }
+    };
+    reader.onerror = function () {
+      var errEl = document.getElementById('archive-error');
+      if (errEl) errEl.textContent = t('archiveBad');
+    };
+    reader.readAsText(file);
+  }
+
   /* ---------- routes ---------- */
 
   function route() {
     var hash = (location.hash || '').replace(/^#\/?/, '');
     var parts = hash.split('/');
     var view = parts[0] || 'week';
+
+    ReportView.setArchive(view === 'archive');
+    if (view === 'archive') {
+      if (Archive.has()) Store.setOverride(Archive.info());
+      else Store.setOverride(null);
+      if (parts[1] === 'student' && parts[2]) { render(Archive.studentPage(parts[2])); return; }
+      if (parts[1] === 'report' && parts[2]) { render(Archive.reportPage(parts[2])); return; }
+      render(Archive.page());
+      return;
+    }
+    Store.setOverride(null);
 
     if (!Store.isSetup()) {
       if (view !== 'setup') { location.replace('#/setup'); return; }
@@ -216,7 +317,9 @@
     if (!form) return;
     setupDraft = {
       name: form.querySelector('[name="name"]').value,
-      key: form.querySelector('[name="key"]').value
+      key: form.querySelector('[name="key"]').value,
+      pw: form.querySelector('[name="pw"]') ? form.querySelector('[name="pw"]').value : '',
+      pw2: form.querySelector('[name="pw2"]') ? form.querySelector('[name="pw2"]').value : ''
     };
   }
 
@@ -270,10 +373,43 @@
       return;
     }
 
+    if (action === 'export') {
+      exportData();
+      return;
+    }
+
+    if (action === 'wipe-open') {
+      openWipe();
+      return;
+    }
+
+    if (action === 'wipe-cancel') {
+      closeWipe();
+      return;
+    }
+
+    if (action === 'wipe-confirm') {
+      confirmWipe(el);
+      return;
+    }
+
+    if (action === 'archive-close') {
+      Archive.close();
+      Store.setOverride(null);
+      route();
+      return;
+    }
+
     if (action === 'copy') {
       var src = document.getElementById(el.dataset.copyEl);
       if (!src) return;
       copyText(src.textContent).then(function () { toast(t('copied')); });
+      return;
+    }
+
+    if (action === 'report-mode') {
+      Cells.setMode(el.dataset.mode);
+      route();
       return;
     }
 
@@ -305,6 +441,14 @@
   });
 
   document.addEventListener('input', function (ev) {
+    var errForm = ev.target.closest && ev.target.closest('form');
+    if (errForm) {
+      var errBox = errForm.querySelector('.error-text');
+      if (errBox && errBox.textContent) errBox.textContent = '';
+    }
+  });
+
+  document.addEventListener('input', function (ev) {
     var field = ev.target.closest('[data-field]');
     if (!field) return;
     var card = field.closest('[data-entry]');
@@ -331,12 +475,46 @@
       ev.preventDefault();
       var name = form.querySelector('[name="name"]').value.trim();
       var key = form.querySelector('[name="key"]').value.trim();
+      var pw = form.querySelector('[name="pw"]').value;
+      var pw2 = form.querySelector('[name="pw2"]').value;
       var errEl = document.getElementById('setup-error');
+      var goBtn = form.querySelector('button[type="submit"]');
       if (name.length < 2) { errEl.textContent = t('errName'); return; }
+      if (!pw || pw.length < 6) { errEl.textContent = t('errPwShort'); return; }
+      if (pw !== pw2) { errEl.textContent = t('errPwMismatch'); return; }
       if (key.length < 20) { errEl.textContent = t('errKey'); return; }
-      Store.setTutor({ name: name, apiKey: key });
-      location.hash = '#/week';
-      route();
+      errEl.textContent = '';
+      busy(goBtn, true, t('working'));
+      Auth.create(pw).then(function (rec) {
+        Store.setPassword(rec);
+        Store.setTutor({ name: name, apiKey: key });
+        busy(goBtn, false);
+        location.hash = '#/week';
+        route();
+      }).catch(function () {
+        busy(goBtn, false);
+        errEl.textContent = t('errGeneric');
+      });
+      return;
+    }
+
+    if (form.id === 'password-form') {
+      ev.preventDefault();
+      var cur = form.querySelector('[name="current"]').value;
+      var nxt = form.querySelector('[name="next"]').value;
+      var nxt2 = form.querySelector('[name="next2"]').value;
+      var pwMsg = document.getElementById('pw-msg');
+      if (!nxt || nxt.length < 6) { pwMsg.textContent = t('errPwShort'); return; }
+      if (nxt !== nxt2) { pwMsg.textContent = t('errPwMismatch'); return; }
+      Store.verifyPassword(cur).then(function (ok) {
+        if (!ok) { pwMsg.textContent = t('errPwWrong'); return null; }
+        return Auth.create(nxt).then(function (rec) {
+          Store.setPassword(rec);
+          pwMsg.textContent = '';
+          form.reset();
+          toast(t('pwSaved'));
+        });
+      });
       return;
     }
     if (form.id === 'settings-form') {
@@ -374,6 +552,25 @@
       busy(test, false);
       msg.textContent = (e && e.friendly) ? e.friendly : t('keyBad');
     });
+  });
+
+  document.addEventListener('change', function (ev) {
+    if (ev.target && ev.target.id === 'archive-file') {
+      var file = ev.target.files && ev.target.files[0];
+      if (file) readArchiveFile(file);
+    }
+  });
+
+  document.addEventListener('dragover', function (ev) {
+    if (ev.target.closest && ev.target.closest('#archive-drop')) ev.preventDefault();
+  });
+
+  document.addEventListener('drop', function (ev) {
+    var zone = ev.target.closest && ev.target.closest('#archive-drop');
+    if (!zone) return;
+    ev.preventDefault();
+    var file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (file) readArchiveFile(file);
   });
 
   window.addEventListener('hashchange', route);
