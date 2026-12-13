@@ -50,6 +50,25 @@
 
   function icon(name) { return ICONS[name] || ''; }
 
+  function copyText(text) {
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-2000px';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) { /* ignore */ }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(fallback);
+    }
+    fallback();
+    return Promise.resolve();
+  }
+
   function comfortLabel(key) {
     if (!key) return '';
     return t('mood' + key.charAt(0).toUpperCase() + key.slice(1));
@@ -59,6 +78,7 @@
     var tabs = [
       { href: '#/week', label: t('navWeek'), key: 'week' },
       { href: '#/students', label: t('navStudents'), key: 'students' },
+      { href: '#/archive', label: t('navArchive'), key: 'archive' },
       { href: '#/settings', label: t('navSettings'), key: 'settings' }
     ];
     return '' +
@@ -80,6 +100,8 @@
     var tutor = Store.getTutor();
     var name = draft && draft.name !== undefined ? draft.name : tutor.name;
     var key = draft && draft.key !== undefined ? draft.key : tutor.apiKey;
+    var pw = draft && draft.pw !== undefined ? draft.pw : '';
+    var pw2 = draft && draft.pw2 !== undefined ? draft.pw2 : '';
     var link = '<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">' + t('setupKeyLink') + '</a>';
     var hint = t('setupKeyHint').split('{link}').join(link);
 
@@ -92,6 +114,11 @@
       '<form id="setup-form" class="stack" novalidate>' +
       '<div class="field"><label for="setup-name">' + t('setupNameLabel') + '</label>' +
       '<input class="input" id="setup-name" name="name" autocomplete="name" placeholder="' + t('setupNamePlaceholder') + '" value="' + esc(name) + '"></div>' +
+      '<div class="field"><label for="setup-pw">' + t('setupPwLabel') + '</label>' +
+      '<input class="input" id="setup-pw" name="pw" type="password" autocomplete="new-password" value="' + esc(pw) + '">' +
+      '<span class="hint">' + t('setupPwHint') + '</span></div>' +
+      '<div class="field"><label for="setup-pw2">' + t('setupPwConfirm') + '</label>' +
+      '<input class="input" id="setup-pw2" name="pw2" type="password" autocomplete="new-password" value="' + esc(pw2) + '"></div>' +
       '<div class="field"><label for="setup-key">' + t('setupKeyLabel') + '</label>' +
       '<input class="input" id="setup-key" name="key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="AIza..." value="' + esc(key) + '">' +
       '<span class="hint">' + hint + '</span></div>' +
@@ -181,26 +208,28 @@
 
   /* ---------- students ---------- */
 
-  function students() {
+  function studentsGrid(base) {
+    base = base || '#/student/';
     var list = Store.listStudents();
-    var body = list.length
-      ? '<div class="students-grid">' + list.map(function (s) {
-          var reports = Store.reportsForStudent(s.id);
-          var last = reports[0];
-          return '<article class="card student-card">' +
-            '<div class="name">' + esc(s.name) + '</div>' +
-            '<div class="meta">' + (s.studentId ? esc(s.studentId) + ' · ' : '') +
-            t('sessionCount', { n: reports.length }) +
-            (last ? ' · ' + t('lastSession', { date: Store.formatDay(Store.fromISO(last.date)) }) : '') + '</div>' +
-            '<a class="btn btn-sm" href="#/student/' + s.id + '">' + t('openProfile') + '</a>' +
-            '</article>';
-        }).join('') + '</div>'
-      : '<div class="card empty">' + t('noStudents') + '</div>';
+    if (!list.length) return '<div class="card empty">' + t('noStudents') + '</div>';
+    return '<div class="students-grid">' + list.map(function (s) {
+      var reports = Store.reportsForStudent(s.id);
+      var last = reports[0];
+      return '<article class="card student-card">' +
+        '<div class="name">' + esc(s.name) + '</div>' +
+        '<div class="meta">' + (s.studentId ? esc(s.studentId) + ' · ' : '') +
+        t('sessionCount', { n: reports.length }) +
+        (last ? ' · ' + t('lastSession', { date: Store.formatDay(Store.fromISO(last.date)) }) : '') + '</div>' +
+        '<a class="btn btn-sm" href="' + base + s.id + '">' + t('openProfile') + '</a>' +
+        '</article>';
+    }).join('') + '</div>';
+  }
 
+  function students() {
     return topbar('students') +
       '<main class="container">' +
       '<div class="page-head"><div><h1>' + t('studentsTitle') + '</h1><div class="sub">' + t('studentsSub') + '</div></div></div>' +
-      body + '</main>';
+      studentsGrid('#/student/') + '</main>';
   }
 
   /* ---------- settings ---------- */
@@ -230,6 +259,34 @@
       '<button class="btn btn-primary" type="submit">' + t('save') + '</button>' +
       '<button class="btn" type="button" id="settings-test">' + t('setupTest') + '</button>' +
       '</div></form></div>' +
+
+      '<div class="card card-pad settings-card">' +
+      '<h2 class="card-title">' + t('pwTitle') + '</h2>' +
+      '<form id="password-form" class="stack" novalidate>' +
+      '<div class="field"><label for="pw-current">' + t('pwCurrent') + '</label>' +
+      '<input class="input" id="pw-current" name="current" type="password" autocomplete="current-password"></div>' +
+      '<div class="field"><label for="pw-new">' + t('pwNew') + '</label>' +
+      '<input class="input" id="pw-new" name="next" type="password" autocomplete="new-password">' +
+      '<span class="hint">' + t('setupPwHint') + '</span></div>' +
+      '<div class="field"><label for="pw-new2">' + t('setupPwConfirm') + '</label>' +
+      '<input class="input" id="pw-new2" name="next2" type="password" autocomplete="new-password"></div>' +
+      '<div class="error-text" id="pw-msg"></div>' +
+      '<div class="row"><button class="btn btn-primary" type="submit">' + t('pwSave') + '</button></div>' +
+      '</form></div>' +
+
+      '<div class="card card-pad settings-card">' +
+      '<h2 class="card-title">' + t('dataTitle') + '</h2>' +
+      '<p class="small muted">' + t('dataSub') + '</p>' +
+      '<div class="row" style="margin-top:14px">' +
+      '<button class="btn btn-primary" type="button" data-action="export">' + t('exportBtn') + '</button>' +
+      '<a class="btn btn-ghost" href="#/archive">' + t('archiveBrowseBtn') + '</a>' +
+      '</div>' +
+      '<div class="danger-zone">' +
+      '<div><strong>' + t('wipeTitle') + '</strong><div class="small muted">' + t('wipeSub') + '</div></div>' +
+      '<button class="btn btn-danger" type="button" data-action="wipe-open">' + t('wipeBtn') + '</button>' +
+      '</div>' +
+      '</div>' +
+
       (Store.isPersistent() ? '' : '<p class="small" style="margin-top:14px;color:var(--warn)">' + t('storageWarn') + '</p>') +
       '</main>';
   }
@@ -241,12 +298,14 @@
     ISSUE_ROWS: ISSUE_ROWS,
     esc: esc,
     icon: icon,
+    copyText: copyText,
     comfortLabel: comfortLabel,
     topbar: topbar,
     setup: setup,
     week: week,
     entryCard: entryCard,
     students: students,
+    studentsGrid: studentsGrid,
     settings: settings
   };
 })();
