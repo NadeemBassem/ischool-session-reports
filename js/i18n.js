@@ -85,6 +85,7 @@
       limitNote: 'اليوم كامل — الحد الأقصى {max} طلاب في اليوم.',
       studentName: 'اسم الطالب',
       studentIdOptional: 'كود الطالب (اختياري) S-123456',
+      studentIdLabel: 'كود الطالب (S-123456)',
       lessonCode: 'L9',
       lessonTitle: 'عنوان الدرس',
       notesPlaceholder: 'اكتب كل اللي حصل في السيشن بالعربي: الريكاب، النظري، البروجكت، الأسئلة، الهوموورك، أي مشاكل، والوقت الزيادة…',
@@ -95,6 +96,45 @@
       btnOpenReport: 'فتح الريبورت',
       deleteEntry: 'حذف الطالب من اليوم',
       needNameNotes: 'اكتب اسم الطالب والملاحظات الأول',
+      photoAdd: 'إضافة صورة',
+      photoChange: 'تغيير الصورة',
+      photoRemove: 'حذف الصورة',
+      photoNote: 'الصورة بتتصغّر لأقصى 240 بكسل وبتتخزن جوه المتصفح ({kb} كيلوبايت).',
+      photoBig: 'حجمها بعد الضغط {kb} كيلوبايت، وده كبير على التخزين المحلي. صورة أصغر هتكون أأمن.',
+      photoBad: 'الملف ده مش صورة.',
+      photoErr: 'مش قادر أقرا الصورة دي. جرّب صورة تانية.',
+      photoRemoved: 'الصورة اتشالت.',
+      coverTitle: 'سيشنات كوفر',
+      coverBadge: 'كفر',
+      coverSub: 'سيشن خارج الجدول. بيتسجل بتاريخه الحقيقي، ومش بيتحسب على اليوم في الأسبوع.',
+      coverCount: '{n} سيشن',
+      stAttended: 'حضر',
+      stAbsent: 'غايب',
+      stFrozen: 'متجمّدة',
+      markAbsent: 'الطالب غايب',
+      markFrozen: 'freeze للسيشن',
+      markUndo: 'تراجع',
+      markAbsentOn: 'متسجل غياب ✓',
+      markFrozenOn: 'متسجلة تجميد ✓',
+      genOffNote: 'التوليد مقفول للسيشن دي. هي متسجلة غياب أو تجميد، فمفيش ريبورت مطلوب. دوس تراجع لو عايز ترجع تولّد عادي.',
+      addConfirm: 'إضافة',
+      cancel: 'إلغاء',
+      sessionDate: 'تاريخ السيشن',
+      backToWeek: 'رجوع للأسبوع',
+      sessionNotes: 'ملاحظات السيشن',
+      deleteStudent: 'حذف الطالب',
+      delTitle: 'حذف الطالب نهائيًا',
+      delWarn: 'هيتشال مع الطالب كل سيشناته وريبورتاته من المتصفح ده، ومش هينفع ترجعهم من التطبيق.',
+      delConfirm: 'احذف الطالب',
+      delDone: 'الطالب اتحذف.',
+      toastSessionOff: 'السيشن متسجلة غياب أو تجميد، فمفيش توليد.',
+      attendanceTitle: 'الحضور',
+      attSummary: '{missed} غياب أو تجميد من {total} سيشن',
+      attRecurring: 'آخر {run} سيشن متسجلين غياب أو تجميد',
+      attClean: 'مفيش غياب متكرر.',
+      attLast: 'آخر سيشن: {date}',
+      openSession: 'افتح السيشن',
+      sessionsEmpty: 'مفيش سيشنات لسه.',
       toastDayFull: 'اليوم كامل — {max} طلاب بالكتير',
       confirmDelete: 'تحذف الطالب من اليوم؟',
       confirmDeleteReport: 'تحذف الطالب من اليوم؟ الريبورت المتولّد هيفضل محفوظ في ملف الطالب.',
@@ -270,6 +310,7 @@
       limitNote: 'Day is full — {max} students per day maximum.',
       studentName: 'Student name',
       studentIdOptional: 'Student ID (optional) S-123456',
+      studentIdLabel: 'Student ID (S-123456)',
       lessonCode: 'L9',
       lessonTitle: 'Lesson title',
       notesPlaceholder: 'Write everything that happened in the session, in Arabic: recap, theory, project, Q&A, homework, any issues, overtime…',
@@ -280,6 +321,45 @@
       btnOpenReport: 'Open report',
       deleteEntry: 'Remove student from day',
       needNameNotes: 'Write the student name and notes first',
+      photoAdd: 'Add a photo',
+      photoChange: 'Change the photo',
+      photoRemove: 'Remove the photo',
+      photoNote: 'The photo is scaled to 240px on its longest side and stored in this browser ({kb} KB).',
+      photoBig: 'After compression it is {kb} KB, which is large for local storage. A smaller photo is safer.',
+      photoBad: 'That file is not an image.',
+      photoErr: 'This image could not be read. Try another one.',
+      photoRemoved: 'Photo removed.',
+      coverTitle: 'Cover sessions',
+      coverBadge: 'Cover',
+      coverSub: 'Outside the schedule. Recorded on the real date it happened, and it does not count towards that day in the week.',
+      coverCount: '{n} sessions',
+      stAttended: 'Attended',
+      stAbsent: 'Absent',
+      stFrozen: 'Frozen',
+      markAbsent: 'Student absent',
+      markFrozen: 'Freeze the session',
+      markUndo: 'Undo',
+      markAbsentOn: 'Marked absent ✓',
+      markFrozenOn: 'Marked frozen ✓',
+      genOffNote: 'Generation is off for this session. It is recorded as absent or frozen, so no report is expected. Press Undo above to generate normally.',
+      addConfirm: 'Add',
+      cancel: 'Cancel',
+      sessionDate: 'Session date',
+      backToWeek: 'Back to the week',
+      sessionNotes: 'Session notes',
+      deleteStudent: 'Delete the student',
+      delTitle: 'Delete the student permanently',
+      delWarn: 'Every session and report for this student is removed from this browser, and the app cannot bring them back.',
+      delConfirm: 'Delete the student',
+      delDone: 'Student deleted.',
+      toastSessionOff: 'This session is marked absent or frozen, so there is no generation.',
+      attendanceTitle: 'Attendance',
+      attSummary: '{missed} absent or frozen out of {total} sessions',
+      attRecurring: 'The last {run} sessions were absent or frozen',
+      attClean: 'No recurring absence.',
+      attLast: 'Last session: {date}',
+      openSession: 'Open the session',
+      sessionsEmpty: 'No sessions yet.',
       toastDayFull: 'Day is full — {max} students maximum',
       confirmDelete: 'Remove this student from the day?',
       confirmDeleteReport: 'Remove this student from the day? The generated report stays saved in the student file.',
@@ -482,6 +562,16 @@
 
   function formatFull(d) { return dayName(d) + ' ' + formatDay(d); }
 
+  function formatLong(d) {
+    try {
+      return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
+        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+      }).format(d);
+    } catch (e) {
+      return dayName(d) + ' ' + d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
+    }
+  }
+
   function formatRange(a, b) { return formatDay(a) + ' – ' + formatDay(b); }
 
   function toggle() {
@@ -518,6 +608,7 @@
     Store.formatDay = formatDay;
     Store.formatFull = formatFull;
     Store.formatRange = formatRange;
+    Store.formatLong = formatLong;
   }
 
   window.I18N = {
@@ -530,6 +621,7 @@
     formatDay: formatDay,
     formatFull: formatFull,
     formatRange: formatRange,
+    formatLong: formatLong,
     toggle: toggle,
     themeToggle: themeToggle,
     getTheme: getTheme,
