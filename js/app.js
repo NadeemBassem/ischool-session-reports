@@ -87,7 +87,7 @@
     var snap = Store.snapshot();
     var payload = {
       app: 'ischool-session-reports',
-      schemaVersion: 1,
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
       tutorName: snap.tutor.name || '',
       students: snap.students,
@@ -179,6 +179,72 @@
     reader.readAsText(file);
   }
 
+
+  /* ---------- delete a student ---------- */
+
+  function openDeleteStudent(entryId) {
+    var entry = Store.getEntry(entryId);
+    if (!entry) return;
+    var studentId = entry.studentRef;
+    if (!studentId) {
+      var found = Store.findStudent(entry.studentName, entry.studentId);
+      studentId = found ? found.id : '';
+    }
+    if (!studentId) return;
+    closeModal();
+    var wrap = document.createElement('div');
+    wrap.className = 'modal';
+    wrap.id = 'delete-modal';
+    wrap.innerHTML =
+      '<div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="del-title">' +
+      '<div class="modal-head"><h2 id="del-title">' + t('delTitle') + '</h2>' +
+      '<button class="icon-btn" type="button" data-action="delete-cancel" aria-label="' + t('cancel') + '">' + Views.icon('close') + '</button></div>' +
+      '<div class="modal-body">' +
+      '<p class="wipe-warn">' + Views.esc(entry.studentName) + (entry.studentId ? ' · ' + Views.esc(entry.studentId) : '') + '</p>' +
+      '<p class="wipe-warn">' + t('delWarn') + '</p>' +
+      '<div class="field"><label for="del-pw">' + t('wipePwLabel') + '</label>' +
+      '<input class="input" id="del-pw" type="password" autocomplete="current-password" data-student="' + studentId + '"></div>' +
+      '<div class="error-text" id="del-msg"></div>' +
+      '</div>' +
+      '<div class="modal-foot">' +
+      '<button class="btn btn-ghost" type="button" data-action="delete-cancel">' + t('cancel') + '</button>' +
+      '<button class="btn btn-danger" type="button" data-action="delete-confirm">' + t('delConfirm') + '</button>' +
+      '</div></div>';
+    wrap.addEventListener('click', function (ev) { if (ev.target === wrap) closeModal(); });
+    document.body.appendChild(wrap);
+    document.body.classList.add('modal-lock');
+    var input = document.getElementById('del-pw');
+    if (input) input.focus();
+  }
+
+  function closeModal() {
+    var el = document.getElementById('delete-modal');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    document.body.classList.remove('modal-lock');
+  }
+
+  function confirmDeleteStudent(btn) {
+    var input = document.getElementById('del-pw');
+    var msg = document.getElementById('del-msg');
+    if (!input || !msg) return;
+    var studentId = input.getAttribute('data-student');
+    busy(btn, true, t('working'));
+    Store.verifyPassword(input.value).then(function (ok) {
+      busy(btn, false);
+      if (!ok) {
+        msg.textContent = t('errPwWrong');
+        input.value = '';
+        input.focus();
+        return;
+      }
+      closeModal();
+      Store.deleteStudent(studentId);
+      toast(t('delDone'));
+      if ((location.hash || '').indexOf('#/student/') === 0) location.hash = '#/students';
+      route();
+    });
+  }
+
   /* ---------- routes ---------- */
 
   function route() {
@@ -207,6 +273,8 @@
 
     if (view === 'week') {
       render(Views.week(weekISO));
+    } else if (view === 'session' && parts[1]) {
+      render(SessionView.session(parts[1]));
     } else if (view === 'students') {
       render(Views.students());
     } else if (view === 'student' && parts[1]) {
@@ -241,6 +309,7 @@
   async function generateForEntry(entryId, btn) {
     var entry = Store.getEntry(entryId);
     if (!entry) return;
+    if (Store.entryStatus(entry) !== 'attended') { toast(t('toastSessionOff'), true); return; }
     if (entry.studentName.trim().length < 2) { toast(t('toastWriteName'), true); return; }
     if (entry.notes.trim().length < 10) { toast(t('toastWriteNotes'), true); return; }
     var tutor = Store.getTutor();
@@ -257,6 +326,7 @@
       report.studentCode = (entry.studentId || student.studentId || '').trim();
       report.entryId = entry.id;
       report.date = entry.date;
+      report.cover = !!entry.cover;
       report.lessonCode = (entry.lessonCode || '').trim();
       report.lessonTitle = (entry.lessonTitle || '').trim();
       report.notes = entry.notes;
@@ -264,6 +334,7 @@
       report.model = tutor.model;
       report.generatedAt = Date.now();
       report.data = data;
+      report.data.dateLabel = Store.formatLong(Store.fromISO(report.date));
       Store.saveReport(report);
       Store.updateEntry(entry.id, { reportId: report.id });
       toast(t('toastGenerated'));
@@ -345,11 +416,56 @@
     }
 
     if (action === 'add-entry') {
-      var entry = Store.addEntry(el.dataset.date);
-      if (!entry) { toast(t('toastDayFull', { max: Store.MAX_PER_DAY }), true); return; }
+      Views.openAdd(el.dataset.date);
       route();
-      var nameInput = document.querySelector('[data-entry="' + entry.id + '"] .entry-name');
-      if (nameInput) nameInput.focus();
+      var addInput = document.querySelector('.add-form input[name="name"]');
+      if (addInput) addInput.focus();
+      return;
+    }
+
+    if (action === 'add-cover') {
+      Views.openAdd('cover', true);
+      route();
+      var coverInput = document.querySelector('.cover-card .add-form input[name="name"]');
+      if (coverInput) coverInput.focus();
+      return;
+    }
+
+    if (action === 'add-cancel') {
+      Views.openAdd(null);
+      route();
+      return;
+    }
+
+    if (action === 'mark-absent' || action === 'mark-frozen' || action === 'mark-attended') {
+      var markEntry = Store.getEntry(el.dataset.entry);
+      if (!markEntry) return;
+      var current = Store.entryStatus(markEntry);
+      var wanted = action === 'mark-absent' ? 'absent' : (action === 'mark-frozen' ? 'frozen' : 'attended');
+      Store.setEntryStatus(markEntry.id, current === wanted ? 'attended' : wanted);
+      route();
+      return;
+    }
+
+    if (action === 'photo-remove') {
+      Store.setStudentPhoto(el.dataset.student, null);
+      toast(t('photoRemoved'));
+      route();
+      return;
+    }
+
+    if (action === 'delete-student') {
+      openDeleteStudent(el.dataset.entry);
+      return;
+    }
+
+    if (action === 'delete-cancel') {
+      closeModal();
+      return;
+    }
+
+    if (action === 'delete-confirm') {
+      confirmDeleteStudent(el);
       return;
     }
 
@@ -428,6 +544,7 @@
     }
 
     if (action === 'week-prev' || action === 'week-next' || action === 'week-today') {
+      Views.openAdd(null);
       if (action === 'week-today') {
         weekISO = Store.toISO(Store.weekStart(new Date()));
       } else {
@@ -471,6 +588,20 @@
 
   document.addEventListener('submit', function (ev) {
     var form = ev.target;
+
+    if (form.classList && form.classList.contains('add-form')) {
+      ev.preventDefault();
+      var addName = form.querySelector('[name="name"]').value.trim();
+      var addId = form.querySelector('[name="sid"]').value.trim();
+      if (addName.length < 2) { toast(t('errName'), true); return; }
+      var isCover = form.hasAttribute('data-add-cover');
+      var created = isCover ? Store.addCoverEntry(addName, addId) : Store.addEntry(form.getAttribute('data-add-date'), addName, addId);
+      if (!created) { toast(t('toastDayFull', { max: Store.MAX_PER_DAY }), true); return; }
+      Views.openAdd(null);
+      if (isCover) weekISO = Store.toISO(Store.weekStart(Store.fromISO(created.date)));
+      route();
+      return;
+    }
     if (form.id === 'setup-form') {
       ev.preventDefault();
       var name = form.querySelector('[name="name"]').value.trim();
@@ -555,6 +686,21 @@
   });
 
   document.addEventListener('change', function (ev) {
+    var input = ev.target;
+    if (input && input.classList && input.classList.contains('photo-input')) {
+      var studentId = input.getAttribute('data-student');
+      var picked = input.files && input.files[0];
+      if (!studentId || !picked) return;
+      if (!Photo.isImage(picked)) { toast(t('photoBad'), true); input.value = ''; return; }
+      Photo.process(picked).then(function (photo) {
+        Store.setStudentPhoto(studentId, photo);
+        toast(t('photoNote', { kb: Math.max(1, Math.round(photo.bytes / 1024)) }));
+        route();
+      }).catch(function (e) {
+        toast(e && e.message === 'type' ? t('photoBad') : t('photoErr'), true);
+      });
+      return;
+    }
     if (ev.target && ev.target.id === 'archive-file') {
       var file = ev.target.files && ev.target.files[0];
       if (file) readArchiveFile(file);
