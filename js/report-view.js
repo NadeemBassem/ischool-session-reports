@@ -4,6 +4,9 @@
 
   var t = I18N.t;
   var esc = Views.esc;
+  var archive = false;
+
+  function setArchive(on) { archive = !!on; }
 
   function copyBtn(id) {
     return '<button class="btn btn-sm copy-btn" type="button" data-action="copy" data-copy-el="' + id + '">' + t('copy') + '</button>';
@@ -58,11 +61,42 @@
 
   /* ---------- report page ---------- */
 
+  function modeToggle() {
+    var m = Cells.mode();
+    return '<div class="seg" role="group" aria-label="' + esc(t('fillModeLabel')) + '">' +
+      '<button type="button" class="seg-btn' + (m === 'all' ? ' on' : '') + '" data-action="report-mode" data-mode="all">' + t('fillModeAll') + '</button>' +
+      '<button type="button" class="seg-btn' + (m === 'cells' ? ' on' : '') + '" data-action="report-mode" data-mode="cells">' + t('fillModeCells') + '</button>' +
+      '</div>';
+  }
+
+  function reportHead(report) {
+    return '<div class="report-head">' +
+      '<div class="report-title">' +
+      '<h1>' + esc(report.studentName) + '</h1>' +
+      '<div class="report-meta">' +
+      (report.studentCode ? '<span class="pill">' + esc(report.studentCode) + '</span>' : '') +
+      (report.lessonCode ? '<span class="pill">' + esc(report.lessonCode) + '</span>' : '') +
+      (report.lessonTitle ? '<span class="pill">' + esc(report.lessonTitle) + '</span>' : '') +
+      '<span class="pill">' + Store.formatFull(Store.fromISO(report.date)) + '</span>' +
+      '<span class="pill">' + esc(report.model || '') + '</span>' +
+      '</div></div>' +
+      '<div class="report-actions">' +
+      (archive ? '' : modeToggle()) +
+      '<button class="btn" type="button" data-action="copy-all">' + t('copyAll') + '</button>' +
+      '<a class="btn btn-ghost" href="' + (archive ? '#/archive/student/' : '#/student/') + report.studentRef + '">' + t('studentProfile') + '</a>' +
+      '<a class="btn btn-ghost" href="' + (archive ? '#/archive' : '#/week') + '">' + (archive ? t('archiveBack') : t('weekLink')) + '</a>' +
+      '</div></div>';
+  }
+
   function report(reportId) {
     var report = Store.getReport(reportId);
     if (!report) {
       return Views.topbar('week') + '<main class="container"><div class="card empty">' + t('reportMissing') + '</div></main>';
     }
+    return (!archive && Cells.mode() === 'cells') ? reportCells(report) : reportAll(report);
+  }
+
+  function reportAll(report) {
     var d = report.data || {};
     var pid = report.id;
 
@@ -92,21 +126,7 @@
 
     return Views.topbar('week') +
       '<main class="container">' +
-      '<div class="report-head">' +
-      '<div class="report-title">' +
-      '<h1>' + esc(report.studentName) + '</h1>' +
-      '<div class="report-meta">' +
-      (report.studentCode ? '<span class="pill">' + esc(report.studentCode) + '</span>' : '') +
-      (report.lessonCode ? '<span class="pill">' + esc(report.lessonCode) + '</span>' : '') +
-      (report.lessonTitle ? '<span class="pill">' + esc(report.lessonTitle) + '</span>' : '') +
-      '<span class="pill">' + Store.formatFull(Store.fromISO(report.date)) + '</span>' +
-      '<span class="pill">' + esc(report.model || '') + '</span>' +
-      '</div></div>' +
-      '<div class="report-actions">' +
-      '<button class="btn btn-primary" type="button" data-action="copy-all">' + t('copyAll') + '</button>' +
-      '<a class="btn btn-ghost" href="#/student/' + report.studentRef + '">' + t('studentProfile') + '</a>' +
-      '<a class="btn btn-ghost" href="#/week">' + t('weekLink') + '</a>' +
-      '</div></div>' +
+      reportHead(report) +
 
       '<div class="report-sections">' +
 
@@ -148,16 +168,94 @@
       '<p class="en" id="' + pid + '-issues">' + esc(d.issuesSummary) + '</p>' +
       '</section>' +
 
-      '<section class="card section">' +
+      (archive ? '' : '<section class="card section">' +
       '<details class="notes-editor"><summary>' + t('editNotes') + '</summary>' +
       '<textarea class="textarea" id="regen-notes">' + esc(report.notes) + '</textarea>' +
       '<div class="row" style="margin-top:10px">' +
       '<button class="btn btn-primary btn-sm" type="button" data-action="regenerate" data-report="' + pid + '">' + t('regen') + '</button>' +
       '<span class="small muted">' + t('regenNote') + '</span>' +
       '</div></details>' +
-      '</section>' +
+      '</section>') +
 
       '</div></main>';
+  }
+
+
+  /* ---------- cell by cell: same report, one cell per dashboard field ---------- */
+
+  function cells(report) {
+    var d = report.data || {};
+    var out = [];
+    out.push({ ref: 'ticks', kind: 'ticks', kicker: 'Session Reflection', label: 'Session Reflection' });
+    out.push({ ref: 'general', kind: 'text', kicker: 'General Comment', label: 'General Comment', text: d.generalComment || '' });
+    Views.STUDENT_ROWS.forEach(function (row) {
+      var it = findItem(d.studentReflection, row.key) || { ticked: false, comment: '' };
+      out.push({ ref: 'sr:' + row.key, kind: 'row', kicker: 'Student Reflection', label: row.label, ticked: !!it.ticked, text: it.comment || '' });
+    });
+    Views.ISSUE_ROWS.forEach(function (row) {
+      var it = findItem(d.sessionIssues, row.key) || { ticked: false, comment: '' };
+      out.push({ ref: 'is:' + row.key, kind: 'row', kicker: 'Session Issues', label: row.label, ticked: !!it.ticked, text: it.comment || '' });
+    });
+    out.push({ ref: 'late', kind: 'number', kicker: 'Student Joined Late By (Minutes)', label: 'Student Joined Late By (Minutes)', text: String(Number(d.joinedLateMinutes) || 0) });
+    out.push({ ref: 'issues', kind: 'text', kicker: 'General Comment', label: 'General Comment — session issues', text: d.issuesSummary || '' });
+    out.push({ ref: 'feedback', kind: 'text', kicker: 'Feedback', label: 'Feedback — Comment', text: d.feedback || '', note: t('fillStarsNote') });
+    return out;
+  }
+
+  function cellHtml(report, c, i, total) {
+    var cls = 'cell kind-' + c.kind + (c.kind === 'row' ? (c.ticked ? ' ticked' : ' unticked') : '');
+    var head = '<div class="cell-top">' +
+      '<span class="cell-kicker">' + esc(c.kicker) + '</span>' +
+      (c.kind === 'row' ? '<span class="field-tag ' + (c.ticked ? 'tag-on' : 'tag-off') + '">' + (c.ticked ? t('tickedTag') : t('untickedTag')) + '</span>' : '') +
+      '<span class="cell-step" dir="ltr">' + (i + 1) + ' / ' + total + '</span>' +
+      '<span class="cell-done">' + Views.icon('check') + '</span>' +
+      '</div>';
+
+    var label = (c.label && c.label !== c.kicker)
+      ? '<div class="cell-label" dir="ltr">' + esc(c.label) + '</div>'
+      : '';
+    var body = '';
+    var action = '';
+
+    if (c.kind === 'ticks') {
+      var d = report.data || {};
+      body = label +
+        '<div class="tick-grid cell-ticks">' + Views.REFLECTION.map(function (r) {
+          var on = !!(d.sessionReflection && d.sessionReflection[r.key]);
+          return '<div class="tick ' + (on ? 'on' : 'off') + '"><span class="tick-box">' + (on ? Views.icon('check') : '') + '</span><span>' + r.label + '</span></div>';
+        }).join('') + '</div>' +
+        '<div class="cell-instr">' + esc(t('fillInstrTicks')) + '</div>';
+      action = '<button class="btn btn-primary" type="button" data-cell-next="1">' + t('fillNext') + '</button>';
+    } else if (c.kind === 'row' && !c.ticked) {
+      body = label +
+        '<div class="cell-text en dim" data-cell-text="1">' + esc(c.text || '—') + '</div>' +
+        '<div class="cell-instr">' + esc(t('fillInstrUnticked')) + '</div>';
+      action = '<button class="btn" type="button" data-cell-next="1">' + t('fillSkip') + '</button>';
+    } else {
+      body = label +
+        '<div class="cell-text en' + (c.kind === 'number' ? ' cell-num' : '') + '" data-cell-text="1">' + esc(c.text) + '</div>' +
+        (c.kind === 'row' ? '<div class="cell-instr">' + esc(t('fillInstrTicked')) + '</div>' : '') +
+        (c.note ? '<div class="cell-instr">' + esc(c.note) + '</div>' : '');
+      action = '<button class="btn btn-primary" type="button" data-cell-copy="1">' + t('fillCopyNext') + '</button>';
+    }
+
+    return '<section class="' + cls + '" data-cell="' + i + '" data-cell-ref="' + c.ref + '">' +
+      head + body +
+      '<div class="cell-actions">' + action + '</div>' +
+      '</section>';
+  }
+
+  function reportCells(report) {
+    var list = cells(report);
+    return Views.topbar('week') +
+      '<main class="container">' +
+      reportHead(report) +
+      '<div class="cells-bar">' +
+      '<span class="cells-count" id="cells-count">' + esc(t('fillProgress', { n: 1, total: list.length })) + '</span>' +
+      '<span class="cells-hint">' + esc(t('fillHint')) + '</span>' +
+      '</div>' +
+      '<div class="cells">' + list.map(function (c, i) { return cellHtml(report, c, i, list.length); }).join('') + '</div>' +
+      '</main>';
   }
 
   /* ---------- student page ---------- */
@@ -243,12 +341,12 @@
             (m.projectCompletion !== null && m.projectCompletion !== undefined ? '<span class="pill pill-ok">' + t('project') + ' ' + m.projectCompletion + '%</span>' : '') +
             (m.comfort ? '<span class="pill">' + Views.comfortLabel(m.comfort) + '</span>' : '') +
             '</div>' +
-            '<a class="btn btn-sm" href="#/report/' + r.id + '">' + t('open') + '</a>' +
+            '<a class="btn btn-sm" href="' + (archive ? '#/archive/report/' : '#/report/') + r.id + '">' + t('open') + '</a>' +
             '</div>';
         }).join('')
       : '<div class="empty">' + t('noSessions') + '</div>';
 
-    return Views.topbar('students') +
+    return Views.topbar(archive ? 'archive' : 'students') +
       '<main class="container">' +
       '<div class="page-head">' +
       '<div><h1>' + esc(s.name) + '</h1><div class="sub">' +
@@ -256,7 +354,7 @@
       (agg.latestDate ? ' · ' + t('lastSession', { date: Store.formatDay(Store.fromISO(agg.latestDate)) }) : '') +
       '</div></div>' +
       '<div class="spacer"></div>' +
-      '<a class="btn btn-sm btn-ghost" href="#/students">' + t('allStudents') + '</a>' +
+      '<a class="btn btn-sm btn-ghost" href="' + (archive ? '#/archive' : '#/students') + '">' + (archive ? t('archiveBack') : t('allStudents')) + '</a>' +
       '</div>' +
 
       '<div class="stats-grid">' +
@@ -300,6 +398,8 @@
   window.ReportView = {
     report: report,
     student: student,
-    reportText: reportText
+    reportText: reportText,
+    cells: cells,
+    setArchive: setArchive
   };
 })();
