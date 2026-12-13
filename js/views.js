@@ -131,30 +131,81 @@
 
   /* ---------- week ---------- */
 
-  function entryCard(entry) {
-    var report = entry.reportId ? Store.getReport(entry.reportId) : null;
-    var ready = entry.studentName.trim().length > 1 && entry.notes.trim().length > 10;
-    var status = report
-      ? '<span class="status-pill status-generated">' + t('statusGenerated') + '</span>'
-      : '<span class="status-pill status-draft">' + t('statusDraft') + '</span>';
+  var addDay = null;
+  var addCover = false;
 
-    return '' +
-      '<article class="entry' + (report ? ' is-generated' : '') + '" data-entry="' + entry.id + '">' +
-      '<div class="entry-top">' +
-      '<input class="input entry-name" data-field="studentName" placeholder="' + t('studentName') + '" value="' + esc(entry.studentName) + '" aria-label="' + t('studentName') + '">' +
-      '<button class="icon-btn" type="button" data-action="delete-entry" title="' + t('deleteEntry') + '" aria-label="' + t('deleteEntry') + '">' + icon('close') + '</button>' +
+  function openAdd(iso, cover) {
+    addDay = iso || null;
+    addCover = !!cover;
+  }
+
+  function statusLabel(st) {
+    return st === 'absent' ? t('stAbsent') : (st === 'frozen' ? t('stFrozen') : t('stAttended'));
+  }
+
+  function initials(name) {
+    var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    var out = (parts[0] ? parts[0].charAt(0) : '') + (parts[1] ? parts[1].charAt(0) : '');
+    return out ? out.toUpperCase() : '?';
+  }
+
+  function avatar(student, size) {
+    var photo = student && student.photo && student.photo.dataUrl;
+    var cls = 'avatar' + (size ? ' avatar-' + size : '');
+    if (photo) return '<span class="' + cls + '"><img src="' + esc(photo) + '" alt=""></span>';
+    return '<span class="' + cls + ' avatar-empty">' + esc(initials(student && student.name)) + '</span>';
+  }
+
+  function photoBlock(student) {
+    if (!student || !student.id) return '';
+    var photo = student.photo;
+    var kb = photo ? Math.max(1, Math.round((photo.bytes || 0) / 1024)) : 0;
+    var big = !!(photo && (photo.bytes || 0) > 60 * 1024);
+    return '<div class="photo-block">' +
+      avatar(student, 'lg') +
+      '<div class="photo-side">' +
+      '<div class="photo-actions">' +
+      '<label class="btn btn-sm photo-pick">' + (photo ? t('photoChange') : t('photoAdd')) +
+      '<input type="file" class="photo-input" accept="image/*" data-student="' + student.id + '" hidden></label>' +
+      (photo ? '<button class="btn btn-sm btn-ghost" type="button" data-action="photo-remove" data-student="' + student.id + '">' + t('photoRemove') + '</button>' : '') +
       '</div>' +
-      '<div class="entry-pair">' +
-      '<input class="input" data-field="studentId" placeholder="' + t('studentIdOptional') + '" value="' + esc(entry.studentId) + '" aria-label="' + t('studentIdOptional') + '">' +
-      '<input class="input" data-field="lessonCode" placeholder="' + t('lessonCode') + '" value="' + esc(entry.lessonCode) + '" aria-label="' + t('lessonCode') + '">' +
-      '</div>' +
-      '<input class="input" data-field="lessonTitle" placeholder="' + t('lessonTitle') + '" value="' + esc(entry.lessonTitle) + '" aria-label="' + t('lessonTitle') + '">' +
-      '<textarea class="textarea" data-field="notes" placeholder="' + t('notesPlaceholder') + '" aria-label="' + t('notesPlaceholder') + '">' + esc(entry.notes) + '</textarea>' +
-      '<div class="entry-actions">' + status +
-      '<button class="btn btn-primary btn-sm" type="button" data-action="generate"' + (ready ? '' : ' disabled title="' + t('needNameNotes') + '"') + '>' +
-      (report ? t('btnRegenerate') : t('btnGenerate')) + '</button>' +
-      (report ? '<a class="btn btn-sm" href="#/report/' + report.id + '">' + t('btnOpenReport') + '</a>' : '') +
+      (photo ? '<span class="photo-note' + (big ? ' is-big' : '') + '">' + esc(big ? t('photoBig', { kb: kb }) : t('photoNote', { kb: kb })) + '</span>' : '') +
+      '</div></div>';
+  }
+
+  function studentCard(entry) {
+    var st = Store.entryStatus(entry);
+    var report = entry.reportId ? Store.getReport(entry.reportId) : null;
+    var chip = st !== 'attended'
+      ? '<span class="status-pill st-' + st + '">' + statusLabel(st) + '</span>'
+      : (report
+          ? '<span class="status-pill status-generated">' + t('statusGenerated') + '</span>'
+          : '<span class="status-pill status-draft">' + t('statusDraft') + '</span>');
+
+    var student = (entry.studentRef && Store.getStudent(entry.studentRef)) ||
+      { id: entry.studentRef || '', name: entry.studentName, studentId: entry.studentId };
+
+    return '<article class="stu-card' + (st !== 'attended' ? ' is-' + st : '') + '" data-entry="' + entry.id + '">' +
+      '<a class="stu-main" href="#/session/' + entry.id + '">' +
+      avatar(student, 'sm') +
+      '<span class="stu-text">' +
+      '<span class="stu-name">' + esc(entry.studentName || t('studentName')) + '</span>' +
+      '<span class="stu-id">' + (entry.studentId ? esc(entry.studentId) : '—') + '</span>' +
+      '</span>' +
+      '</a>' +
+      '<div class="stu-foot">' + (entry.cover ? '<span class="status-pill badge-cover">' + t('coverBadge') + '</span>' : '') + chip +
+      '<button class="icon-btn stu-del" type="button" data-action="delete-student" data-entry="' + entry.id + '" title="' + t('deleteStudent') + '" aria-label="' + t('deleteStudent') + '">' + icon('close') + '</button>' +
       '</div></article>';
+  }
+
+  function addForm(iso, cover) {
+    return '<form class="add-form" data-add-date="' + iso + '"' + (cover ? ' data-add-cover="1"' : '') + ' novalidate>' +
+      '<input class="input" name="name" placeholder="' + t('studentName') + '" aria-label="' + t('studentName') + '" autocomplete="off">' +
+      '<input class="input" name="sid" placeholder="' + t('studentIdLabel') + '" aria-label="' + t('studentIdLabel') + '" autocomplete="off" dir="ltr">' +
+      '<div class="add-actions">' +
+      '<button class="btn btn-primary btn-sm" type="submit">' + t('addConfirm') + '</button>' +
+      '<button class="btn btn-sm btn-ghost" type="button" data-action="add-cancel">' + t('cancel') + '</button>' +
+      '</div></form>';
   }
 
   function day(dayDate) {
@@ -162,6 +213,7 @@
     var list = Store.entriesOn(iso);
     var isWork = Store.isWorkDay(dayDate);
     var canAdd = list.length < MAX;
+    var adding = addDay === iso && canAdd;
 
     return '' +
       '<section class="day card' + (isWork ? '' : ' is-off') + '" data-day="' + iso + '">' +
@@ -172,14 +224,34 @@
       '<span class="day-count">' + t('dayCount', { n: '<b>' + list.length + '</b>', max: MAX }) + '</span>' +
       '</div>' +
       (list.length
-        ? '<div class="day-grid">' + list.map(entryCard).join('') + '</div>' +
-          '<div class="day-foot">' +
-          (canAdd
-            ? '<button class="btn btn-sm" type="button" data-action="add-entry" data-date="' + iso + '">' + t('addStudent') + '</button>'
-            : '<span class="limit-note">' + t('limitNote', { max: MAX }) + '</span>') +
-          '</div>'
-        : '<div class="day-empty-row"><p class="day-empty">' + t('dayEmpty') + '</p>' +
-          '<button class="btn btn-sm" type="button" data-action="add-entry" data-date="' + iso + '">' + t('addStudent') + '</button></div>') +
+        ? '<div class="stu-list">' + list.map(studentCard).join('') + '</div>'
+        : '') +
+      (adding
+        ? addForm(iso, false)
+        : (canAdd
+            ? (list.length
+                ? '<div class="day-foot"><button class="btn btn-sm" type="button" data-action="add-entry" data-date="' + iso + '">' + t('addStudent') + '</button></div>'
+                : '<div class="day-empty-row"><p class="day-empty">' + t('dayEmpty') + '</p>' +
+                  '<button class="btn btn-sm" type="button" data-action="add-entry" data-date="' + iso + '">' + t('addStudent') + '</button></div>')
+            : '<div class="day-foot"><span class="limit-note">' + t('limitNote', { max: MAX }) + '</span></div>')) +
+      '</section>';
+  }
+
+  function coverCard(weekStartISO) {
+    var list = Store.coverEntriesForWeek(weekStartISO);
+    var adding = addDay === 'cover' && addCover;
+
+    return '<section class="day card cover-card" data-cover="1">' +
+      '<div class="day-head">' +
+      '<span class="day-name">' + t('coverTitle') + '</span>' +
+      '<span class="day-badge badge-cover">' + t('coverBadge') + '</span>' +
+      '<span class="day-count">' + t('coverCount', { n: '<b>' + list.length + '</b>' }) + '</span>' +
+      '</div>' +
+      '<p class="cover-sub">' + t('coverSub') + '</p>' +
+      (list.length ? '<div class="stu-list">' + list.map(studentCard).join('') + '</div>' : '') +
+      (adding
+        ? addForm('cover', true)
+        : '<div class="day-foot"><button class="btn btn-sm" type="button" data-action="add-cover">' + t('addStudent') + '</button></div>') +
       '</section>';
   }
 
@@ -203,6 +275,7 @@
       (thisWeek ? '' : '<button class="btn btn-sm btn-ghost" type="button" data-action="week-today">' + t('weekThis') + '</button>') +
       '</div></div>' +
       '<div class="week-days">' + days.map(day).join('') + '</div>' +
+      coverCard(weekStartISO) +
       '</main>';
   }
 
@@ -303,7 +376,13 @@
     topbar: topbar,
     setup: setup,
     week: week,
-    entryCard: entryCard,
+    entryCard: studentCard,
+    studentCard: studentCard,
+    openAdd: openAdd,
+    statusLabel: statusLabel,
+    avatar: avatar,
+    photoBlock: photoBlock,
+    initials: initials,
     students: students,
     studentsGrid: studentsGrid,
     settings: settings
