@@ -13,7 +13,7 @@
   function blank() {
     return {
       version: 1,
-      tutor: { name: '', apiKey: '', model: 'gemini-3.8-flash' },
+      tutor: { name: '', apiKey: '', model: 'gemini-3.8-flash', pw: null },
       students: [],
       entries: [],
       reports: []
@@ -27,6 +27,15 @@
       s.tutor.name = String(raw.tutor.name || '');
       s.tutor.apiKey = String(raw.tutor.apiKey || '');
       s.tutor.model = String(raw.tutor.model || 'gemini-3.8-flash');
+      if (raw.tutor.pw && typeof raw.tutor.pw === 'object' && raw.tutor.pw.hash) {
+        s.tutor.pw = {
+          algo: String(raw.tutor.pw.algo || 'sha256-chain'),
+          iters: Number(raw.tutor.pw.iters) || 0,
+          salt: String(raw.tutor.pw.salt || ''),
+          hash: String(raw.tutor.pw.hash || ''),
+          at: Number(raw.tutor.pw.at) || 0
+        };
+      }
     }
     if (Array.isArray(raw.students)) s.students = raw.students.filter(Boolean);
     if (Array.isArray(raw.entries)) s.entries = raw.entries.filter(Boolean);
@@ -107,6 +116,12 @@
 
   /* ---------- tutor ---------- */
 
+  var override = null;
+
+  function view() { return override || state; }
+
+  function setOverride(data) { override = data || null; }
+
   function getTutor() { return state.tutor; }
 
   function setTutor(patch) {
@@ -116,13 +131,42 @@
   }
 
   function isSetup() {
-    return !!(state.tutor.name && state.tutor.apiKey);
+    return !!(state.tutor.name && state.tutor.apiKey && state.tutor.pw && state.tutor.pw.hash);
+  }
+
+  /* ---------- password (hash only, never the password itself) ---------- */
+
+  function hasPassword() {
+    return !!(state.tutor.pw && state.tutor.pw.hash);
+  }
+
+  function setPassword(record) {
+    state.tutor.pw = record;
+    save();
+    return record;
+  }
+
+  function verifyPassword(pw) {
+    if (!hasPassword() || !window.Auth) return Promise.resolve(false);
+    return Auth.verify(pw, state.tutor.pw);
+  }
+
+  /* ---------- wipe ---------- */
+
+  function clearAll() {
+    state = blank();
+    try {
+      localStorage.removeItem(KEY);
+      localStorage.removeItem('ischool_report_mode');
+    } catch (e) { /* ignore */ }
+    persistent = true;
+    return true;
   }
 
   /* ---------- entries ---------- */
 
   function entriesOn(dateISO) {
-    return state.entries
+    return view().entries
       .filter(function (e) { return e.date === dateISO; })
       .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
   }
@@ -149,7 +193,7 @@
   }
 
   function getEntry(id) {
-    return state.entries.filter(function (e) { return e.id === id; })[0] || null;
+    return view().entries.filter(function (e) { return e.id === id; })[0] || null;
   }
 
   function updateEntry(id, patch) {
@@ -206,11 +250,11 @@
   }
 
   function getStudent(id) {
-    return state.students.filter(function (s) { return s.id === id; })[0] || null;
+    return view().students.filter(function (s) { return s.id === id; })[0] || null;
   }
 
   function listStudents() {
-    return state.students.slice().sort(function (a, b) {
+    return view().students.slice().sort(function (a, b) {
       return String(a.name).localeCompare(String(b.name), 'ar');
     });
   }
@@ -233,11 +277,11 @@
   }
 
   function getReport(id) {
-    return state.reports.filter(function (r) { return r.id === id; })[0] || null;
+    return view().reports.filter(function (r) { return r.id === id; })[0] || null;
   }
 
   function reportsForStudent(studentId) {
-    return state.reports
+    return view().reports
       .filter(function (r) { return r.studentRef === studentId; })
       .sort(function (a, b) {
         if (a.date === b.date) return (b.generatedAt || 0) - (a.generatedAt || 0);
@@ -340,6 +384,20 @@
     reportsForStudent: reportsForStudent,
     removeReport: removeReport,
     aggregate: aggregate,
-    raw: function () { return state; }
+    hasPassword: hasPassword,
+    setPassword: setPassword,
+    verifyPassword: verifyPassword,
+    clearAll: clearAll,
+    setOverride: setOverride,
+    view: view,
+    raw: function () { return view(); },
+    snapshot: function () {
+      return {
+        tutor: { name: state.tutor.name, model: state.tutor.model },
+        students: JSON.parse(JSON.stringify(state.students)),
+        entries: JSON.parse(JSON.stringify(state.entries)),
+        reports: JSON.parse(JSON.stringify(state.reports))
+      };
+    }
   };
 })();
