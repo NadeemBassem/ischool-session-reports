@@ -18,7 +18,12 @@
       exportedAt: String(obj.exportedAt || ''),
       tutorName: String(obj.tutorName || ''),
       students: obj.students,
-      entries: Array.isArray(obj.entries) ? obj.entries : [],
+      entries: (Array.isArray(obj.entries) ? obj.entries : []).map(function (e) {
+        var copy = {};
+        Object.keys(e || {}).forEach(function (k) { copy[k] = e[k]; });
+        if (copy.status !== 'absent' && copy.status !== 'frozen') copy.status = 'attended';
+        return copy;
+      }),
       reports: obj.reports
     };
   }
