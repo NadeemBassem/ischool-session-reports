@@ -27,16 +27,19 @@ The picker in Settings offers three free-tier models. The default, `gemini-3.8-f
 
 ## Daily use
 
-- **Week** shows Saturday to Friday, in that order. Thursday and Friday are marked as days off. Each day takes up to five students; a sixth is blocked.
-- Each student card holds the name, the optional student ID (`S-123456`), the lesson code (`L9`), the lesson title, and one free-text notes box in Arabic.
-- Press **Generate report** on the card. The app sends the notes to Gemini with the house-style prompt and opens the report.
+- **Week** shows Saturday to Friday, in that order. Thursday and Friday are marked as days off. Each day takes up to five students; a sixth is blocked. Every day card shows the long date (`Monday, 14 December 2026` in English, `الاثنين، 14 ديسمبر 2026` in Arabic) worked out from the date itself, so nothing is typed by hand.
+- **A student card** is one compact row: the photo or the student's initials, the name, the student ID, a badge if the session is a cover session, a status chip (present / absent / frozen) once the session is marked, and a delete button. **+ Add student** inside a day asks for the name and the student ID, nothing else.
+- **Open the card** to reach the session screen: the photo block, the lesson code and title, the notes box, then two buttons side by side, **الطالب غايب** (student absent) and **freeze للسيشن**. Marking either one stores the status and hides generation, because there is nothing to write about a session that did not happen. An **undo** row brings it back to present. Press **Generate report** once the notes are in.
+- **Cover sessions** has its own card after the seven days, styled differently from them, for sessions that are not part of the normal weekly load. Entries there are flagged as cover everywhere: a badge on the student card, on the session screen, on the report, in the student's session history and in the archive. Cover sessions stay out of the per-day count and the teaching load, and still count in that student's own dashboard. Each cover entry takes the real date it was recorded.
 - **The report page** is laid out in the same order as the dashboard form, one card per field, each with its own **Copy** button, plus **Copy the whole report** for plain text.
 - **Two ways to read the same report**, switched at the top of the report page and remembered in this browser (`ischool_report_mode`):
   - **Whole report** (the default): every field on the page at once, the layout described above.
   - **Cell by cell**: the same full report, but each dashboard field is its own full-width block stacked down the page, in the order the form asks for (Session Reflection, General Comment, the six Student Reflection rows, the seven Session Issues rows, joined late, the second General Comment, then the Feedback paragraph). The current cell is outlined. **Copy & next** copies that cell and moves the highlight to the next one, scrolling it into view. Pressing **Enter** does the same, and the arrow keys move the highlight without copying. Rows the report leaves unticked show **Skip** instead of a copy button, because that comment box never appears on the dashboard.
 - Ticks are colour-coded: green with a tick means tick this box on the dashboard; grey with no tick means leave it empty. Rows that do not apply still carry text (`None.`, `Punctual.`, `N/A (Not reported for this session).`) so you can paste them without ticking.
 - **Edit notes and regenerate** at the bottom of a report re-runs the same report (same date, same lesson) with your edited notes.
-- **Students** lists everyone you have reported on. Each student page has the dashboard (theory and project percentages per session, comfort and energy read, top strengths, top weaknesses with what to work on, recurring complaints with counts) and every past session, newest first.
+- **Students** lists everyone you have reported on. Each student page has the photo, the dashboard (session attendance, theory and project percentages per session, comfort and energy read, top strengths, top weaknesses with what to work on, recurring complaints with counts) and every past session with its long date, its status and its cover badge, newest first.
+- **Photos** are optional. Add, change or remove one from the session screen or the student page. The file never leaves the browser and the original is not kept: it is drawn onto a canvas, shrunk to at most 240px on the long side, and stored as a WebP (or JPEG) data URL at about quality 0.8. A 2 MB phone photo lands around 15 KB. Anything that is not an image is refused, and the stored size is shown when it is unusually large.
+- **Deleting a student** takes the student, every session and every report. It asks for your local password first and refuses on a wrong one.
 
 ## Language
 
@@ -55,7 +58,7 @@ The app opens in a dark theme built on a deep green gradient. The sun/moon butto
 
 ### Backup: export
 
-Settings has **Export all data (JSON)**. It downloads one file, `ischool-reports-<your-name>-YYYY-MM-DD.json`, holding every student, session and report plus a schema version, the export date and your name. It is the only backup: nothing else copies the data off the device. Keep the file somewhere safe, and take a fresh one after a heavy week.
+Settings has **Export all data (JSON)**. It downloads one file, `ischool-reports-<your-name>-YYYY-MM-DD.json`, holding every student (with their photo), session, cover flag, status and report plus a schema version, the export date and your name. The archive opens older exports too. It is the only backup: nothing else copies the data off the device. Keep the file somewhere safe, and take a fresh one after a heavy week.
 
 ### Delete everything
 
@@ -82,10 +85,12 @@ Settings has **Delete all data**. It opens a warning that says plainly that the 
 index.html            the app shell
 assets/styles.css     dark and light themes, styles, bundled Cairo font
 assets/fonts/         Cairo woff2 subsets + OFL licence
-js/store.js           localStorage schema, students, entries, reports, aggregation
+js/store.js           localStorage schema, students, entries, reports, attendance, aggregation
 js/i18n.js            Arabic/English strings, language switch, date formatting
 js/gemini.js          prompt, response schema, API call and error messages
-js/views.js           setup, week, students, settings screens
+js/views.js           setup, week, cover sessions, students, settings screens
+js/session-view.js    the opened session: notes, absent/frozen, photo
+js/photo.js           downscale and re-encode a student photo to a data URL
 js/report-view.js     report screen, student dashboard, plain-text export
 js/app.js             routing, events, generation flow
 ```
