@@ -489,7 +489,7 @@ html[dir="rtl"] .entry.is-generated { box-shadow: inset -3px 0 0 var(--ok); }
 .notes-editor .textarea { margin-top: 10px; }
 
 /* ---------- dashboard ---------- */
-.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; align-items: start; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; align-items: start; }
 .stat { padding: 18px 20px; }
 .stat h2 { font-size: 13px; margin-bottom: 12px; color: var(--gold); letter-spacing: .08em; text-transform: uppercase; font-weight: 700; }
 .chart { width: 100%; height: 170px; display: block; }
@@ -691,4 +691,104 @@ html[data-theme="light"] .modal { background: rgba(6, 37, 26, .38); }
   .modal-foot .btn { flex: 1; }
   .danger-zone { flex-direction: column; align-items: stretch; }
   .danger-zone .btn { width: 100%; }
+}
+
+/* ---------- compact student cards ---------- */
+.stu-list { display: flex; flex-direction: column; gap: 8px; }
+.stu-card {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: var(--r-sm);
+  background: var(--entry-bg); border: 1px solid var(--entry-line);
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.stu-card:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.stu-card.is-absent { border-style: dashed; border-color: var(--bad-line); background: var(--bad-bg); }
+.stu-card.is-frozen { border-style: dashed; border-color: var(--warn-line); background: var(--warn-bg); }
+.stu-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-decoration: none; color: inherit; }
+.stu-main:hover { text-decoration: none; }
+.stu-name { font-weight: 800; font-size: 13.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stu-id { font-size: 11.5px; color: var(--ink-3); unicode-bidi: isolate; }
+.stu-foot { display: flex; align-items: center; gap: 6px; flex: none; }
+.stu-del { width: 26px; height: 26px; }
+.stu-del:hover { color: var(--bad); background: var(--bad-bg); border-color: var(--bad-line); }
+
+.status-pill.st-absent { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }
+.status-pill.st-frozen { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
+.status-pill.st-attended { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); }
+
+.add-form { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.add-actions { display: flex; gap: 8px; }
+.add-actions .btn-primary { flex: 1; }
+
+/* ---------- session view ---------- */
+.session-date { font-size: 12.5px; font-weight: 700; color: var(--brand); letter-spacing: .01em; }
+.session-card { max-width: 760px; }
+.session-pair { display: grid; grid-template-columns: 140px 1fr; gap: 12px; margin-bottom: 14px; }
+.session-notes .textarea { min-height: 180px; }
+.session-marks { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.mark-btn { flex: 1; min-width: 160px; border-color: var(--line-strong); }
+.mark-btn.is-on { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }
+.mark-btn[data-action="mark-frozen"].is-on { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
+.session-off {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 12px; padding: 11px 13px;
+  font-size: 12.5px; line-height: 1.7; color: var(--ink-2);
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r);
+}
+.session-off-note { flex: 1; min-width: 200px; }
+.session-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+
+/* ---------- dashboard attendance ---------- */
+.att-last { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.att-line { font-size: 12.5px; color: var(--ink-2); margin-top: 10px; }
+.att-warn {
+  margin-top: 8px; font-size: 12px; color: var(--warn);
+  background: var(--warn-bg); border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm); padding: 7px 10px;
+}
+.att-ok { margin-top: 8px; font-size: 12px; color: var(--ink-3); }
+
+@media (max-width: 860px) {
+  .session-pair { grid-template-columns: 1fr; }
+  .mark-btn { min-width: 0; }
+  .session-card { max-width: none; }
+}
+
+/* ---------- student photo ---------- */
+.avatar {
+  display: grid; place-items: center; flex: none;
+  width: 44px; height: 44px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--line);
+  overflow: hidden;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-empty { font-weight: 800; font-size: 15px; color: var(--ink-2); letter-spacing: .02em; }
+.avatar-lg { width: 76px; height: 76px; border-radius: 18px; font-size: 23px; }
+
+.photo-block { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.photo-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.photo-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.photo-pick { cursor: pointer; }
+.photo-note { font-size: 11.5px; color: var(--ink-3); line-height: 1.6; }
+.photo-note.is-big { color: var(--warn); }
+
+/* compact card with the photo space */
+.stu-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* ---------- cover sessions ---------- */
+.cover-card {
+  margin-top: 14px;
+  border-style: dashed;
+  border-color: var(--gold);
+}
+.cover-card .day-name { color: var(--gold); }
+.cover-sub { font-size: 12px; color: var(--ink-3); margin-bottom: 10px; line-height: 1.7; }
+.badge-cover { background: var(--gold); color: #10231A; border-color: transparent; }
+html[data-theme="light"] .badge-cover { color: #FFF8E8; }
+.pill-cover { background: var(--gold); color: #10231A; border-color: transparent; }
+html[data-theme="light"] .pill-cover { color: #FFF8E8; }
+
+@media (max-width: 860px) {
+  .avatar-lg { width: 64px; height: 64px; }
+  .photo-block { gap: 10px; }
 }
