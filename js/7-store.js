@@ -1,0 +1,345 @@
+/* store.js — كل البيانات على الجهاز: localStorage فقط */
+(function () {
+  'use strict';
+
+  var KEY = 'ischool_session_reports_v1';
+  var MAX_PER_DAY = 5;
+  var DAY_NAMES = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
+  var WORK_DAYS = [0, 1, 2, 3, 4]; // السبت .. الأربعاء
+
+  var persistent = true;
+  var state = load();
+
+  function blank() {
+    return {
+      version: 1,
+      tutor: { name: '', apiKey: '', model: 'gemini-3.8-flash' },
+      students: [],
+      entries: [],
+      reports: []
+    };
+  }
+
+  function normalize(raw) {
+    var s = blank();
+    if (!raw || typeof raw !== 'object') return s;
+    if (raw.tutor && typeof raw.tutor === 'object') {
+      s.tutor.name = String(raw.tutor.name || '');
+      s.tutor.apiKey = String(raw.tutor.apiKey || '');
+      s.tutor.model = String(raw.tutor.model || 'gemini-3.8-flash');
+    }
+    if (Array.isArray(raw.students)) s.students = raw.students.filter(Boolean);
+    if (Array.isArray(raw.entries)) s.entries = raw.entries.filter(Boolean);
+    if (Array.isArray(raw.reports)) s.reports = raw.reports.filter(Boolean);
+    return s;
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return blank();
+      return normalize(JSON.parse(raw));
+    } catch (e) {
+      persistent = false;
+      return blank();
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+      persistent = true;
+    } catch (e) {
+      persistent = false;
+    }
+  }
+
+  function uid(prefix) {
+    return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  /* ---------- dates ---------- */
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  function toISO(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function fromISO(iso) {
+    var p = String(iso).split('-');
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+
+  function todayISO() { return toISO(new Date()); }
+
+  function addDays(d, n) {
+    var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    x.setDate(x.getDate() + n);
+    return x;
+  }
+
+  function dayIndex(d) { return (d.getDay() + 1) % 7; } // السبت = 0
+
+  function weekStart(d) { return addDays(d, -dayIndex(d)); }
+
+  function dayName(d) { return DAY_NAMES[dayIndex(d)]; }
+
+  function isWorkDay(d) { return WORK_DAYS.indexOf(dayIndex(d)) !== -1; }
+
+  var monthFmt = null;
+  try {
+    monthFmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'long' });
+  } catch (e) { monthFmt = null; }
+
+  function formatDay(d) {
+    if (monthFmt) return monthFmt.format(d);
+    return d.getDate() + '/' + (d.getMonth() + 1);
+  }
+
+  function formatFull(d) {
+    return dayName(d) + ' ' + formatDay(d);
+  }
+
+  function formatRange(start, end) {
+    return formatDay(start) + ' – ' + formatDay(end);
+  }
+
+  /* ---------- tutor ---------- */
+
+  function getTutor() { return state.tutor; }
+
+  function setTutor(patch) {
+    state.tutor = Object.assign({}, state.tutor, patch);
+    save();
+    return state.tutor;
+  }
+
+  function isSetup() {
+    return !!(state.tutor.name && state.tutor.apiKey);
+  }
+
+  /* ---------- entries ---------- */
+
+  function entriesOn(dateISO) {
+    return state.entries
+      .filter(function (e) { return e.date === dateISO; })
+      .sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+  }
+
+  function countOn(dateISO) { return entriesOn(dateISO).length; }
+
+  function addEntry(dateISO) {
+    if (countOn(dateISO) >= MAX_PER_DAY) return null;
+    var entry = {
+      id: uid('entry'),
+      date: dateISO,
+      studentName: '',
+      studentId: '',
+      lessonCode: '',
+      lessonTitle: '',
+      notes: '',
+      reportId: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    };
+    state.entries.push(entry);
+    save();
+    return entry;
+  }
+
+  function getEntry(id) {
+    return state.entries.filter(function (e) { return e.id === id; })[0] || null;
+  }
+
+  function updateEntry(id, patch) {
+    var entry = getEntry(id);
+    if (!entry) return null;
+    Object.assign(entry, patch, { updatedAt: Date.now() });
+    save();
+    return entry;
+  }
+
+  function removeEntry(id) {
+    state.entries = state.entries.filter(function (e) { return e.id !== id; });
+    save();
+  }
+
+  /* ---------- students ---------- */
+
+  function normName(s) {
+    return String(s || '')
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+
+  function normId(s) { return String(s || '').replace(/\s+/g, '').toUpperCase(); }
+
+  function findStudent(name, studentId) {
+    var nid = normId(studentId);
+    var nname = normName(name);
+    if (nid) {
+      var byId = state.students.filter(function (s) { return normId(s.studentId) === nid; })[0];
+      if (byId) return byId;
+    }
+    if (!nname) return null;
+    return state.students.filter(function (s) { return normName(s.name) === nname; })[0] || null;
+  }
+
+  function findOrCreateStudent(name, studentId) {
+    var found = findStudent(name, studentId);
+    if (found) {
+      if (studentId && !found.studentId) { found.studentId = String(studentId).trim(); save(); }
+      return found;
+    }
+    var student = {
+      id: uid('stu'),
+      name: String(name || '').trim(),
+      studentId: String(studentId || '').trim(),
+      createdAt: Date.now()
+    };
+    state.students.push(student);
+    save();
+    return student;
+  }
+
+  function getStudent(id) {
+    return state.students.filter(function (s) { return s.id === id; })[0] || null;
+  }
+
+  function listStudents() {
+    return state.students.slice().sort(function (a, b) {
+      return String(a.name).localeCompare(String(b.name), 'ar');
+    });
+  }
+
+  /* ---------- reports ---------- */
+
+  function saveReport(report) {
+    if (report.id) {
+      var i = state.reports.findIndex(function (r) { return r.id === report.id; });
+      if (i !== -1) {
+        state.reports[i] = report;
+        save();
+        return report;
+      }
+    }
+    report.id = report.id || uid('report');
+    state.reports.push(report);
+    save();
+    return report;
+  }
+
+  function getReport(id) {
+    return state.reports.filter(function (r) { return r.id === id; })[0] || null;
+  }
+
+  function reportsForStudent(studentId) {
+    return state.reports
+      .filter(function (r) { return r.studentRef === studentId; })
+      .sort(function (a, b) {
+        if (a.date === b.date) return (b.generatedAt || 0) - (a.generatedAt || 0);
+        return a.date < b.date ? 1 : -1; // الأحدث الأول
+      });
+  }
+
+  function removeReport(id) {
+    state.reports = state.reports.filter(function (r) { return r.id !== id; });
+    state.entries.forEach(function (e) { if (e.reportId === id) e.reportId = null; });
+    save();
+  }
+
+  /* ---------- aggregation for the student dashboard ---------- */
+
+  function toNum(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(v);
+    return isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : null;
+  }
+
+  function countKeys(lists) {
+    var map = {};
+    lists.forEach(function (arr) {
+      (arr || []).forEach(function (k) {
+        if (!k) return;
+        map[k] = (map[k] || 0) + 1;
+      });
+    });
+    return Object.keys(map)
+      .map(function (k) { return { key: k, count: map[k] }; })
+      .sort(function (a, b) { return b.count - a.count; });
+  }
+
+  function aggregate(studentId) {
+    var reports = reportsForStudent(studentId).slice().reverse(); // الأقدم الأول
+    var progress = reports.map(function (r) {
+      var m = (r.data && r.data.metrics) || {};
+      return {
+        reportId: r.id,
+        date: r.date,
+        lessonCode: r.lessonCode,
+        theory: toNum(m.theoryCompletion),
+        project: toNum(m.projectCompletion)
+      };
+    });
+
+    var comfort = { comfortable: 0, neutral: 0, tired: 0 };
+    reports.forEach(function (r) {
+      var c = r.data && r.data.metrics && r.data.metrics.comfort;
+      if (c && comfort[c] !== undefined) comfort[c] += 1;
+    });
+
+    var latest = reports[reports.length - 1] || null;
+    var latestMetrics = (latest && latest.data && latest.data.metrics) || null;
+
+    return {
+      sessions: reports.length,
+      progress: progress,
+      comfort: comfort,
+      latestComfort: latestMetrics ? latestMetrics.comfort : null,
+      latestComfortReason: latestMetrics ? latestMetrics.comfortReason : '',
+      latestDate: latest ? latest.date : null,
+      strengths: countKeys(reports.map(function (r) { return r.data && r.data.metrics && r.data.metrics.strengths; })),
+      weaknesses: countKeys(reports.map(function (r) { return r.data && r.data.metrics && r.data.metrics.weaknesses; })),
+      complaints: countKeys(reports.map(function (r) { return r.data && r.data.metrics && r.data.metrics.complaints; })),
+      reports: reports.slice().reverse()
+    };
+  }
+
+  window.Store = {
+    MAX_PER_DAY: MAX_PER_DAY,
+    DAY_NAMES: DAY_NAMES,
+    isPersistent: function () { return persistent; },
+    getTutor: getTutor,
+    setTutor: setTutor,
+    isSetup: isSetup,
+    todayISO: todayISO,
+    toISO: toISO,
+    fromISO: fromISO,
+    addDays: addDays,
+    weekStart: weekStart,
+    dayIndex: dayIndex,
+    dayName: dayName,
+    isWorkDay: isWorkDay,
+    formatDay: formatDay,
+    formatFull: formatFull,
+    formatRange: formatRange,
+    entriesOn: entriesOn,
+    countOn: countOn,
+    addEntry: addEntry,
+    getEntry: getEntry,
+    updateEntry: updateEntry,
+    removeEntry: removeEntry,
+    findOrCreateStudent: findOrCreateStudent,
+    getStudent: getStudent,
+    listStudents: listStudents,
+    saveReport: saveReport,
+    getReport: getReport,
+    reportsForStudent: reportsForStudent,
+    removeReport: removeReport,
+    aggregate: aggregate,
+    raw: function () { return state; }
+  };
+})();
