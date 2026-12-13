@@ -27,7 +27,7 @@
     var L = [];
     L.push('STUDENT: ' + report.studentName + (report.studentCode ? ' (' + report.studentCode + ')' : ''));
     L.push('LESSON: ' + (report.lessonCode || '') + (report.lessonTitle ? ' — ' + report.lessonTitle : ''));
-    L.push('DATE: ' + report.date);
+    L.push('DATE: ' + Store.formatLong(Store.fromISO(report.date)) + ' (' + report.date + ')');
     L.push('');
     L.push('— FEEDBACK (STUDENT & PARENT) —');
     L.push(d.feedback || '');
@@ -77,7 +77,8 @@
       (report.studentCode ? '<span class="pill">' + esc(report.studentCode) + '</span>' : '') +
       (report.lessonCode ? '<span class="pill">' + esc(report.lessonCode) + '</span>' : '') +
       (report.lessonTitle ? '<span class="pill">' + esc(report.lessonTitle) + '</span>' : '') +
-      '<span class="pill">' + Store.formatFull(Store.fromISO(report.date)) + '</span>' +
+      '<span class="pill">' + esc(Store.formatLong(Store.fromISO(report.date))) + '</span>' +
+      (report.cover ? '<span class="pill pill-cover">' + t('coverBadge') + '</span>' : '') +
       '<span class="pill">' + esc(report.model || '') + '</span>' +
       '</div></div>' +
       '<div class="report-actions">' +
@@ -330,21 +331,28 @@
     var topWeak = agg.weaknesses[0];
     var advice = topWeak ? I18N.adviceFor(topWeak.key) : '';
 
-    var sessions = agg.reports.length
-      ? agg.reports.map(function (r) {
-          var m = (r.data && r.data.metrics) || {};
+    var att = Store.attendanceFor(studentId);
+    var sessions = att.items.length
+      ? att.items.map(function (e) {
+          var st = Store.entryStatus(e);
+          var r = e.reportId ? Store.getReport(e.reportId) : null;
+          var m = (r && r.data && r.data.metrics) || {};
+          var link = '';
+          if (r) link = '<a class="btn btn-sm" href="' + (archive ? '#/archive/report/' : '#/report/') + r.id + '">' + t('open') + '</a>';
+          else if (!archive && e.id) link = '<a class="btn btn-sm btn-ghost" href="#/session/' + e.id + '">' + t('openSession') + '</a>';
           return '<div class="session-row">' +
-            '<div><div class="when">' + Store.formatFull(Store.fromISO(r.date)) + '</div>' +
-            '<div class="lesson">' + esc(r.lessonCode || '') + (r.lessonTitle ? ' — ' + esc(r.lessonTitle) : '') + '</div></div>' +
+            '<div><div class="when">' + esc(Store.formatLong(Store.fromISO(e.date))) + '</div>' +
+            '<div class="lesson">' + esc(e.lessonCode || '') + (e.lessonTitle ? ' — ' + esc(e.lessonTitle) : '') + '</div></div>' +
             '<div class="pills">' +
+            (e.cover ? '<span class="status-pill badge-cover">' + t('coverBadge') + '</span>' : '') +
+            (st !== 'attended' ? '<span class="status-pill st-' + st + '">' + Views.statusLabel(st) + '</span>' : '') +
             (m.theoryCompletion !== null && m.theoryCompletion !== undefined ? '<span class="pill pill-ok">' + t('theory') + ' ' + m.theoryCompletion + '%</span>' : '') +
             (m.projectCompletion !== null && m.projectCompletion !== undefined ? '<span class="pill pill-ok">' + t('project') + ' ' + m.projectCompletion + '%</span>' : '') +
             (m.comfort ? '<span class="pill">' + Views.comfortLabel(m.comfort) + '</span>' : '') +
-            '</div>' +
-            '<a class="btn btn-sm" href="' + (archive ? '#/archive/report/' : '#/report/') + r.id + '">' + t('open') + '</a>' +
+            '</div>' + link +
             '</div>';
         }).join('')
-      : '<div class="empty">' + t('noSessions') + '</div>';
+      : '<div class="empty">' + t('sessionsEmpty') + '</div>';
 
     return Views.topbar(archive ? 'archive' : 'students') +
       '<main class="container">' +
@@ -352,7 +360,7 @@
       '<div><h1>' + esc(s.name) + '</h1><div class="sub">' +
       (s.studentId ? esc(s.studentId) + ' · ' : '') + t('sessionCount', { n: agg.sessions }) +
       (agg.latestDate ? ' · ' + t('lastSession', { date: Store.formatDay(Store.fromISO(agg.latestDate)) }) : '') +
-      '</div></div>' +
+      '</div>' + Views.photoBlock(s) + '</div>' +
       '<div class="spacer"></div>' +
       '<a class="btn btn-sm btn-ghost" href="' + (archive ? '#/archive' : '#/students') + '">' + (archive ? t('archiveBack') : t('allStudents')) + '</a>' +
       '</div>' +
@@ -362,6 +370,17 @@
       '<section class="card stat progress-card"><h2>' + t('progressTitle') + '</h2>' +
       '<div class="progress-split"><div>' + chart(agg.progress) + '</div>' +
       '<div>' + progressTable(agg.progress) + '</div></div>' +
+      '</section>' +
+
+      '<section class="card stat"><h2>' + t('attendanceTitle') + '</h2>' +
+      (att.total
+        ? '<div class="att-last"><span class="status-pill st-' + att.lastStatus + '">' + Views.statusLabel(att.lastStatus) + '</span>' +
+          '<span class="small muted">' + esc(t('attLast', { date: Store.formatLong(Store.fromISO(att.lastDate)) })) + '</span></div>' +
+          '<div class="att-line">' + esc(t('attSummary', { missed: att.missed, total: att.total })) + '</div>' +
+          (att.missedRun > 0
+            ? '<div class="att-warn">' + esc(t('attRecurring', { run: att.missedRun })) + '</div>'
+            : '<div class="att-ok">' + esc(t('attClean')) + '</div>')
+        : '<div class="empty">' + t('noDataYet') + '</div>') +
       '</section>' +
 
       '<section class="card stat"><h2>' + t('moodTitle') + '</h2>' +
