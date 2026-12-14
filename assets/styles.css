@@ -792,3 +792,32 @@ html[data-theme="light"] .pill-cover { color: #FFF8E8; }
   .avatar-lg { width: 64px; height: 64px; }
   .photo-block { gap: 10px; }
 }
+
+/* ---------- حالة التوليد ---------- */
+.gen-status {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 12px; padding: 10px 14px;
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--surface-2); color: var(--ink-2);
+  font-size: 13px; line-height: 1.6;
+}
+.gen-status .gen-text { flex: 1 1 auto; min-width: 0; }
+.gen-status .btn { margin-inline-start: auto; }
+
+.gen-error {
+  margin-top: 12px; padding: 14px 16px;
+  border: 1px solid var(--bad-line); border-radius: var(--r-sm);
+  background: var(--bad-bg); color: var(--ink);
+}
+.gen-error-head { font-size: 13.5px; font-weight: 800; color: var(--bad); margin-bottom: 6px; }
+.gen-error-msg { margin: 0 0 8px; font-size: 14px; line-height: 1.7; color: var(--ink); }
+.gen-error-hint { margin: 0 0 12px; font-size: 12.5px; line-height: 1.6; color: var(--ink-3); }
+.gen-error-detail { margin: 0 0 10px; font-size: 12px; color: var(--ink-3); }
+.gen-error-detail summary { cursor: pointer; font-weight: 700; }
+.gen-error-detail code {
+  display: block; margin-top: 6px; padding: 8px 10px;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word;
+  background: var(--surface-3); border-radius: 8px; color: var(--ink-2);
+}
+html[data-theme="light"] .gen-error { background: #FFF3F4; }
