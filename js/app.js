@@ -248,6 +248,7 @@
   /* ---------- routes ---------- */
 
   function route() {
+    clearGenStatus();
     var hash = (location.hash || '').replace(/^#\/?/, '');
     var parts = hash.split('/');
     var view = parts[0] || 'week';
@@ -306,6 +307,59 @@
     };
   }
 
+  /* ---------- حالة التوليد: عدّاد وقت، إلغاء، ورسالة خطأ واضحة مع إعادة محاولة ---------- */
+  var genTick = null;
+
+  function clearGenStatus() {
+    if (genTick) { clearInterval(genTick); genTick = null; }
+    var box = document.getElementById('gen-status');
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+  }
+
+  function clearGenError() {
+    var box = document.getElementById('gen-error');
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+  }
+
+  function showGenStatus(btn, note) {
+    clearGenStatus();
+    if (!btn || !btn.parentNode) return;
+    var box = document.createElement('div');
+    box.className = 'gen-status';
+    box.id = 'gen-status';
+    box.innerHTML = '<span class="spinner"></span><span class="gen-text"></span>' +
+      '<button class="btn btn-sm btn-ghost" type="button" data-action="gen-cancel">' + Views.esc(t('genCancel')) + '</button>';
+    btn.insertAdjacentElement('afterend', box);
+    var textEl = box.querySelector('.gen-text');
+    var started = Date.now();
+    function paint() {
+      var secs = Math.round((Date.now() - started) / 1000);
+      var line = t('genElapsed').replace('{n}', secs);
+      if (Date.now() - started >= (Gemini.SLOW_AFTER_MS || 25000)) line += ' ' + t('genSlow');
+      if (note) line += ' ' + note;
+      textEl.textContent = line;
+    }
+    paint();
+    genTick = setInterval(paint, 500);
+  }
+
+  function showGenError(btn, err, attrs) {
+    clearGenStatus();
+    if (!btn || !btn.parentNode) return;
+    var box = document.createElement('div');
+    box.className = 'gen-error';
+    box.id = 'gen-error';
+    var msg = (err && err.friendly) || t('toastErr');
+    var detail = (err && (err.detail || err.message)) || '';
+    box.innerHTML =
+      '<div class="gen-error-head">' + Views.esc(t('genErrorTitle')) + '</div>' +
+      '<p class="gen-error-msg">' + Views.esc(msg) + '</p>' +
+      (detail ? '<details class="gen-error-detail"><summary>' + Views.esc(t('genDetail')) + '</summary><code>' + Views.esc(detail) + '</code></details>' : '') +
+      '<p class="gen-error-hint">' + Views.esc(t('genHint')) + '</p>' +
+      '<button class="btn btn-sm btn-primary" type="button" data-action="gen-retry" ' + (attrs || '') + '>' + Views.esc(t('genRetry')) + '</button>';
+    btn.insertAdjacentElement('afterend', box);
+  }
+
   async function generateForEntry(entryId, btn) {
     var entry = Store.getEntry(entryId);
     if (!entry) return;
@@ -315,9 +369,15 @@
     var tutor = Store.getTutor();
     if (!tutor.apiKey) { toast(t('toastAddKey'), true); location.hash = '#/settings'; return; }
 
+    clearGenError();
     busy(btn, true, t('working'));
+    showGenStatus(btn);
     try {
-      var data = await Gemini.generate(entryContext(entry));
+      var data = await Gemini.generate(entryContext(entry), {
+        onNote: function (kind) {
+          if (kind === 'thinking-fallback') showGenStatus(btn, t('genThinkingFallback'));
+        }
+      });
       var student = Store.findOrCreateStudent(entry.studentName, entry.studentId);
       var existing = entry.reportId ? Store.getReport(entry.reportId) : null;
       var report = existing || { id: null, entryId: entry.id, date: entry.date };
@@ -340,8 +400,9 @@
       toast(t('toastGenerated'));
       location.hash = '#/report/' + report.id;
     } catch (e) {
+      showGenError(btn, e, 'data-entry="' + entry.id + '"');
+    } finally {
       busy(btn, false);
-      toast(e && e.friendly ? e.friendly : t('toastErr'), true);
     }
   }
 
@@ -354,7 +415,9 @@
     var tutor = Store.getTutor();
     if (!tutor.apiKey) { toast(t('toastAddKey'), true); return; }
 
+    clearGenError();
     busy(btn, true, t('working'));
+    showGenStatus(btn);
     try {
       var data = await Gemini.generate({
         apiKey: tutor.apiKey,
@@ -367,6 +430,10 @@
         dateISO: report.date,
         notes: notes,
         recent: recentReports(report.studentName, report.studentCode, report.id)
+      }, {
+        onNote: function (kind) {
+          if (kind === 'thinking-fallback') showGenStatus(btn, t('genThinkingFallback'));
+        }
       });
       report.notes = notes;
       report.data = data;
@@ -378,8 +445,9 @@
       toast(t('toastUpdated'));
       route();
     } catch (e) {
+      showGenError(btn, e, 'data-report="' + report.id + '"');
+    } finally {
       busy(btn, false);
-      toast(e && e.friendly ? e.friendly : t('toastErr'), true);
     }
   }
 
@@ -479,6 +547,23 @@
       if (!window.confirm(hasReport ? t('confirmDeleteReport') : t('confirmDelete'))) return;
       Store.removeEntry(id);
       route();
+      return;
+    }
+
+    if (action === 'gen-cancel') {
+      Gemini.abort();
+      clearGenStatus();
+      toast(t('genCancelled'));
+      return;
+    }
+
+    if (action === 'gen-retry') {
+      var target = el.dataset.entry
+        ? document.querySelector('[data-action="generate"]')
+        : document.querySelector('[data-action="regenerate"]');
+      clearGenError();
+      if (el.dataset.entry) generateForEntry(el.dataset.entry, target);
+      else if (el.dataset.report) regenerate(el.dataset.report, target);
       return;
     }
 
