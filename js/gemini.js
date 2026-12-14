@@ -3,6 +3,12 @@
   'use strict';
 
   var BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
+  /* حد أقصى صارم لأي محاولة توليد. بعد كده بنقطع الطلب وبنقول للمستخدم إيه اللي حصل. */
+  var TIMEOUT_MS = 90000;
+  var timeoutMs = TIMEOUT_MS;
+  var SLOW_AFTER_MS = 25000;
+  var activeCtrl = null;
+  var abortedByUser = false;
 
   var MODELS = [
     { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', note: 'الأحدث والأدق — الموصى به', noteEn: 'Newest and most accurate — recommended' },
@@ -251,13 +257,23 @@
     var cand = data && data.candidates && data.candidates[0];
     if (!cand) return '';
     var parts = (cand.content && cand.content.parts) || [];
-    return parts.map(function (p) { return p.text || ''; }).join('');
+    /* أجزاء التفكير بترجع أحيانًا مع الرد؛ لو دخلت في النص الـJSON مش هيتقرأ */
+    return parts.filter(function (p) { return p && p.text && !p.thought; })
+      .map(function (p) { return p.text; }).join('');
   }
 
   function apiMessage(body) {
     if (!body) return '';
     if (body.error && body.error.message) return body.error.message;
     return typeof body === 'string' ? body : '';
+  }
+
+  function apiDetail(body) {
+    if (!body) return '';
+    if (body.error) {
+      return [body.error.status, body.error.message].filter(Boolean).join(' · ');
+    }
+    return typeof body === 'string' ? body.slice(0, 400) : '';
   }
 
   function friendly(status, body, model) {
@@ -287,14 +303,35 @@
     return 'حصل خطأ من Gemini (' + status + '). ' + (msg || 'جرّب تاني.');
   }
 
-  async function callApi(opts, withThinking) {
+  function fail(code, friendlyMsg, detail, status) {
+    var e = new Error(code);
+    e.code = code;
+    e.friendly = friendlyMsg;
+    if (detail) e.detail = detail;
+    if (status) e.status = status;
+    return e;
+  }
+
+  function timeoutError(seconds) {
+    return fail(
+      'timeout',
+      'وقفت التوليد بعد ' + seconds + ' ثانية من غير رد من Gemini. جرّب تاني، ولو اتكرر جرّب موديل تاني من الإعدادات.',
+      'TIMEOUT after ' + seconds + 's — no response from generativelanguage.googleapis.com'
+    );
+  }
+
+  /* طلب واحد بمهلة صارمة. mode بيحدد شكل إعداد التفكير:
+     camel (thinkingLevel) → snake (thinking_level) → none */
+  async function callApi(opts, mode) {
     var model = opts.model || MODELS[0].id;
     var url = BASE + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(opts.apiKey);
     var generationConfig = {
       responseMimeType: 'application/json',
-      responseSchema: opts.schema || SCHEMA
+      responseSchema: opts.schema || SCHEMA,
+      maxOutputTokens: 8192
     };
-    if (withThinking) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+    if (mode === 'camel') generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+    else if (mode === 'snake') generationConfig.thinkingConfig = { thinking_level: 'low' };
 
     var payload = {
       systemInstruction: { parts: [{ text: opts.system || SYSTEM_PROMPT }] },
@@ -302,73 +339,121 @@
       generationConfig: generationConfig
     };
 
-    var res;
+    var budget = Math.max(1000, opts.budget || timeoutMs);
+    var ctrl = new AbortController();
+    activeCtrl = ctrl;
+    abortedByUser = false;
+    var timer = setTimeout(function () { ctrl.abort('timeout'); }, budget);
+    var finished = false;
+    function done() {
+      finished = true;
+      clearTimeout(timer);
+      if (activeCtrl === ctrl) activeCtrl = null;
+    }
+
+    var res, raw;
     try {
       res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: ctrl.signal
       });
+      raw = await res.text();
     } catch (e) {
-      var err = new Error('network');
-      err.friendly = 'مش قادر أوصل لـ Google. اتأكد من الاتصال بالنت. ولو المفتاح عليه قيود على المواقع (HTTP referrers) لازم يسمح بموقع التطبيق ده.';
-      throw err;
+      done();
+      if (abortedByUser) {
+        throw fail('cancelled', 'اتلغى التوليد.', 'CANCELLED by user');
+      }
+      if (ctrl.signal.aborted || (e && e.name === 'AbortError')) {
+        throw timeoutError(Math.round(budget / 1000));
+      }
+      throw fail(
+        'network',
+        'مش قادر أوصل لـ Google. اتأكد من الاتصال بالنت. ولو المفتاح عليه قيود على المواقع (HTTP referrers) لازم يسمح بموقع التطبيق ده.',
+        'NETWORK · ' + ((e && e.message) || 'fetch failed')
+      );
     }
+    done();
 
     var body = null;
-    try { body = await res.json(); } catch (e) { body = null; }
+    try {
+      body = raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      /* رد مش JSON خالص: صفحة خطأ من الشبكة أو من وسيط، مش رد موديل */
+      throw fail('parse', 'الرد وصل بس مش بصيغة JSON مفهومة. جرّب تولّد تاني.', 'NON-JSON BODY · ' + raw.slice(0, 300), res.status);
+    }
 
     if (!res.ok) {
-      var e2 = new Error('api');
-      e2.status = res.status;
-      e2.body = body;
-      e2.friendly = friendly(res.status, body, model);
-      throw e2;
+      var bad = fail('api', friendly(res.status, body, model), 'HTTP ' + res.status + ' · ' + (apiDetail(body) || 'no body'), res.status);
+      bad.body = body;
+      throw bad;
     }
     return body;
   }
 
-  async function generate(ctx) {
-    var opts = {
-      apiKey: ctx.apiKey,
-      model: ctx.model,
-      user: userPrompt(ctx)
-    };
-    var body;
-    try {
-      body = await callApi(opts, true);
-    } catch (e) {
-      // لو الموديل مش بيعرف thinkingConfig، جرّب مرة تانية من غيرها
-      if (e.status === 400 && /thinking/i.test(apiMessage(e.body))) {
-        body = await callApi(opts, false);
-      } else {
-        throw e;
-      }
-    }
+  function parseReply(body, model) {
+    if (!body) throw fail('empty', 'الرد رجع فاضي. جرّب تولّد تاني.', 'EMPTY BODY');
 
-    var cand = body && body.candidates && body.candidates[0];
-    if (!cand || cand.finishReason === 'SAFETY' || cand.finishReason === 'PROHIBITED_CONTENT') {
-      var err = new Error('blocked');
-      err.friendly = 'Gemini رفض يطلع الريبورت من الملاحظات دي. عدّل الملاحظات وجرّب تاني.';
-      throw err;
+    var blocked = body.promptFeedback && body.promptFeedback.blockReason;
+    var cand = body.candidates && body.candidates[0];
+    var reason = cand && cand.finishReason;
+
+    if (blocked) {
+      throw fail('blocked', 'Gemini رفض يطلع الريبورت من الملاحظات دي. عدّل الملاحظات وجرّب تاني.', 'BLOCKED · ' + blocked);
+    }
+    if (!cand) {
+      throw fail('empty', 'الرد رجع من غير أي محتوى. جرّب تولّد تاني.', 'NO CANDIDATES · ' + (apiDetail(body) || 'empty'));
+    }
+    if (reason === 'SAFETY' || reason === 'PROHIBITED_CONTENT' || reason === 'RECITATION' || reason === 'BLOCKLIST') {
+      throw fail('blocked', 'Gemini رفض يطلع الريبورت من الملاحظات دي. عدّل الملاحظات وجرّب تاني.', 'FINISH_REASON ' + reason);
+    }
+    if (reason === 'MAX_TOKENS') {
+      throw fail('truncated', 'الرد طال قوي واتقطع قبل ما يكتمل، فالريبورت مش كامل. جرّب تاني، ولو اتكرر قصّر الملاحظات شوية.', 'FINISH_REASON MAX_TOKENS · model ' + model);
     }
 
     var text = extractText(body);
     if (!text) {
-      var err2 = new Error('empty');
-      err2.friendly = 'الرد رجع فاضي. جرّب تولّد تاني.';
-      throw err2;
+      throw fail('empty', 'الرد رجع فاضي. جرّب تولّد تاني.', 'EMPTY TEXT · FINISH_REASON ' + (reason || 'none'));
     }
 
-    var data;
     try {
-      data = JSON.parse(text);
+      return JSON.parse(text);
     } catch (e) {
-      var err3 = new Error('parse');
-      err3.friendly = 'الرد رجع بصيغة مش مفهومة. جرّب تولّد تاني.';
-      throw err3;
+      throw fail('parse', 'الرد وصل بس مش بصيغة JSON مفهومة. جرّب تولّد تاني.', 'PARSE FAIL · ' + text.slice(0, 300));
     }
-    return data;
+  }
+
+  async function generate(ctx, live) {
+    live = live || {};
+    var deadline = Date.now() + timeoutMs;
+    var modes = ['camel', 'snake', 'none'];
+    var lastErr = null;
+
+    for (var i = 0; i < modes.length; i++) {
+      var remaining = deadline - Date.now();
+      if (remaining < Math.min(5000, timeoutMs / 3)) break;
+      try {
+        var body = await callApi({
+          apiKey: ctx.apiKey,
+          model: ctx.model,
+          user: userPrompt(ctx),
+          budget: remaining
+        }, modes[i]);
+        return parseReply(body, ctx.model);
+      } catch (e) {
+        lastErr = e;
+        if (e.code !== 'api' || e.status !== 400) throw e;
+        if (!/thinking/i.test(apiMessage(e.body) || '')) throw e;
+        if (live.onNote) live.onNote('thinking-fallback');
+      }
+    }
+    throw lastErr || timeoutError(Math.round(timeoutMs / 1000));
+  }
+
+  function abort() {
+    abortedByUser = true;
+    if (activeCtrl) activeCtrl.abort('user');
   }
 
   async function testKey(apiKey, model) {
@@ -384,6 +469,10 @@
 
   window.Gemini = {
     MODELS: MODELS,
+    TIMEOUT_MS: TIMEOUT_MS,
+    SLOW_AFTER_MS: SLOW_AFTER_MS,
+    abort: abort,
+    setTimeoutMs: function (ms) { timeoutMs = Math.max(1000, Number(ms) || TIMEOUT_MS); },
     SCHEMA: SCHEMA,
     SYSTEM_PROMPT: SYSTEM_PROMPT,
     generate: generate,
