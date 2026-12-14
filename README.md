@@ -29,6 +29,7 @@ The picker in Settings offers three free-tier models. The default, `gemini-3.8-f
 
 - **Week** shows Saturday to Friday, in that order. Thursday and Friday are marked as days off. Each day takes up to five students; a sixth is blocked. Every day card shows the long date (`Monday, 14 December 2026` in English, `الاثنين، 14 ديسمبر 2026` in Arabic) worked out from the date itself, so nothing is typed by hand.
 - **A student card** is one compact row: the photo or the student's initials, the name, the student ID, a badge if the session is a cover session, a status chip (present / absent / frozen) once the session is marked, and a delete button. **+ Add student** inside a day asks for the name and the student ID, nothing else.
+- **While a report is generating**, a status line next to the button counts the seconds, and **Cancel** stops the request. If Gemini fails, times out or answers with something unusable, the app stops waiting after 90 seconds at most, says what happened in plain words, shows the provider's own error under **Technical detail**, and offers **Try again**. It never spins forever.
 - **Open the card** to reach the session screen: the photo block, the lesson code and title, the notes box, then two buttons side by side, **الطالب غايب** (student absent) and **freeze للسيشن**. Marking either one stores the status and hides generation, because there is nothing to write about a session that did not happen. An **undo** row brings it back to present. Press **Generate report** once the notes are in.
 - **Cover sessions** has its own card after the seven days, styled differently from them, for sessions that are not part of the normal weekly load. Entries there are flagged as cover everywhere: a badge on the student card, on the session screen, on the report, in the student's session history and in the archive. Cover sessions stay out of the per-day count and the teaching load, and still count in that student's own dashboard. Each cover entry takes the real date it was recorded.
 - **The report page** is laid out in the same order as the dashboard form, one card per field, each with its own **Copy** button, plus **Copy the whole report** for plain text.
@@ -78,6 +79,8 @@ Settings has **Delete all data**. It opens a warning that says plainly that the 
 | "Model is not available for this key" | That model is not enabled for the key. Pick another model. |
 | "Cannot reach Google" | No connection, or the key has referrer restrictions that do not include this page. |
 | "Gemini refused to produce the report" | The notes tripped a safety filter. Edit the notes and try again. |
+| "Generation stopped after 90 seconds" | Gemini did not answer in time, so the app cut the request itself. Press **Try again**; if it repeats, switch model in Settings. |
+| The reply arrived but was not JSON | The provider returned something other than the report (often a proxy or network error page). Press **Try again**. |
 
 ## Files
 
