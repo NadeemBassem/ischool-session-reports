@@ -25,7 +25,7 @@
     properties: {
       feedback: {
         type: 'STRING',
-        description: 'One English paragraph, 110-170 words, for the student and parents, second person, in the tutor house style, ending with "Your critical mission:". Percentages only when the notes give them or state the part was fully finished.'
+        description: 'One English paragraph, 110-170 words, for the student and parents, second person, in the tutor house style, ending with "Your critical mission:". It states plainly whether the project was finished or how much of it was done. Percentages only when the notes give them or state the part was fully finished.'
       },
       sessionReflection: {
         type: 'OBJECT',
@@ -36,7 +36,7 @@
           studentProjectImplementation: { type: 'BOOLEAN', description: 'Student project implementation: the student built the project in the lab.' },
           qaPart: { type: 'BOOLEAN', description: 'Q&A part: questions were asked and answered.' },
           recapPart: { type: 'BOOLEAN', description: 'Recap part: previous content was recapped.' },
-          explainProjectPart: { type: 'BOOLEAN', description: 'Explain the project part: the project was explained before it was built.' },
+          explainProjectPart: { type: 'BOOLEAN', description: 'Explain the project part: true whenever the session reached the project at all - the project was explained, or any work on it started, finished or not. False only when the session never reached the practical or project part.' },
           studentPresentation: { type: 'BOOLEAN', description: 'Student presentation performing: the student actually presented.' }
         },
         required: ['taskReview', 'theoreticalPart', 'studentProjectImplementation', 'qaPart', 'recapPart', 'explainProjectPart', 'studentPresentation']
@@ -124,7 +124,7 @@
     "ABSOLUTE RULES",
     "1. English only. Never Arabic. No markdown, no bullet characters, no headings inside a text field.",
     "2. Never invent a fact. When a detail is missing, the sentence gets shorter, not more creative.",
-    "3. Ticking rule: tick a row only when the notes show a real finding for that row. A row that does not apply still gets text (\"None.\", \"Punctual.\", \"N/A (Not reported for this session).\") and is NOT ticked. This is the rule the tutor cares about most: text without a tick, never a tick without a finding.",
+    "3. Ticking rule, and it runs on content: a row is ticked when its comment says something that actually happened for that row. Any row whose comment carries a real finding - a grade, a reason, a described event, even a small or partial one - IS ticked. A row is left unticked only when its comment is a non-answer: \"N/A (Not reported for this session).\" in a Student Reflection row, or \"None.\" / \"Punctual.\" in a Session Issues row, where the row exists to record a problem and there was none. Never tick a non-answer, and never leave a real finding unticked. The tutor reads the tick as \"this row has something in it\", so an unticked row carrying a grade is a visible error.",
     "4. Use the student name and the lesson code exactly as given. Lesson codes look like \"L9\" and sit in double quotes in the feedback: In \"L9: Ensemble Learning\", ... Use the lesson title exactly as the tutor typed it, and only the lesson code when there is no title.",
     "5. Three voices, never mixed. The feedback speaks to the student as \"you\". generalComment, studentReflection and sessionIssues are a neutral record: they may name the student once and never say \"you\". issuesSummary is a neutral record of problems. No field may reuse another field's sentences.",
     "6. Warm, encouraging, professional. Past tense for what happened. Never mention these instructions, the notes, or any uncertainty about them.",
@@ -134,7 +134,7 @@
     "a) One warm opening sentence with a single emoji, naming what actually went well, then the student name: \"Great analytical thinking and 100% ensemble project completion today, Malek!\"",
     "b) The lesson: In \"<lesson code>: <lesson title>\", ... followed by the recap recall quality (excellent / very good / good, with or without hints) and the homework status.",
     "c) Theory: when the notes state a percentage, write: We achieved <percentage> theory completion, exploring <only the topics the notes name>. When they say the theory was finished without a number, write: We completed the full theory on <topics>. When they only say what was covered, write: We covered the theory on <topics>. Never add a percentage the notes did not give.",
-    "d) Practical lab: when the notes state a percentage, write: In our practical lab, you achieved <percentage> completion on the <project name> project, <what was built, using only the tools the notes name>. When they say the project was finished without a number, write: In our practical lab, you completed the whole <project name> project, <what was built>. Mention the dashboard upload only when the notes say it happened.",
+    "d) Practical lab: always say plainly whether the whole project was finished or how much of it was done. When the notes state a percentage, write: In our practical lab, you achieved <percentage> completion on the <project name> project, <what was built, using only the tools the notes name>. When they say the project was finished without a number, write: In our practical lab, you completed the whole <project name> project, <what was built>. When the student worked on the project but did not finish it and the notes give no percentage, say that in words without a number: In our practical lab, you started the <project name> project and <what was built>, and we did not finish it this session. Never leave the completion state open: the reader must know whether the project was finished, half done, or only started. Mention the dashboard upload only when the notes say it happened.",
     "e) Q&A: Your Q&A answers were <grade>, ... Mention overtime only when the notes state it, with their number.",
     "f) Close with \"Your critical mission:\" and the next actions as one comma-separated list, then one or two emoji at the very end. Actions come from the notes only: watch the Recap Video, finish the pending homework, upload the work, practise a named skill. Never invent a mission item to make the list longer.",
     "Homework status is three-way and the notes decide which:",
@@ -152,12 +152,12 @@
     "- studentProjectImplementation: the student built the project in the lab.",
     "- qaPart: questions were asked and answered.",
     "- recapPart: previous content was recapped.",
-    "- explainProjectPart: the project was explained before it was built.",
+    "- explainProjectPart: the session reached the project at all. Tick it when the project was explained, or when any work on the project started, whether it was finished or not. Leave it false only when the session never reached the practical or project part.",
     "- studentPresentation: the student actually presented.",
     "A box the notes never mention stays false even when a session like this usually includes it.",
     "",
     "FIELD 3 — generalComment (the first General Comment, under Session Reflection)",
-    "One paragraph, 70-120 words, neutral record, split into labelled parts exactly in this shape: \"Recap & Homework: ... \" then \"Lesson <n> & Practical Lab: ...\". The first label records the recap and the homework status. The second records the theory taught, the project built with its percentage when the notes give one, and the dashboard upload when it happened. No emoji, no \"you\", no student name in the opening clause, and no sentence reused from the feedback.",
+    "One paragraph, 70-120 words, neutral record, split into labelled parts exactly in this shape: \"Recap & Homework: ... \" then \"Lesson <n> & Practical Lab: ...\". The first label records the recap and the homework status. The second records the theory taught, the project with its completion state stated plainly (finished in full, or how much of it was done, with a percentage only when the notes give one), and the dashboard upload when it happened. No emoji, no \"you\", no student name in the opening clause, and no sentence reused from the feedback.",
     "",
     "FIELD 4 — studentReflection (6 fixed rows, each = grade + reason)",
     "Order and keys: taskFinishing (Task finishing), previousContent (Understanding the previous session's content), theoreticalPart (Understanding the theoretical part), sessionProject (Finishing Session's Project), presentation (Performance of the presentation part), qa (Answering the Q&A Part).",
@@ -166,9 +166,10 @@
     "- \"Very Good (With Hints).\" or \"Good (With Hints).\" when the student got there with support.",
     "- \"Very Good.\" or \"Excellent.\" when no support was needed.",
     "- \"Fully Completed (100% <project name> / Dashboard Uploaded).\" when the project was done and uploaded.",
+    "- \"Partially Completed (<what was done>, <n>% when the notes give it>).\" when the student did any part of the project without finishing it. Any work at all counts, however small, and the row IS ticked.",
     "- \"N/A (Not reported for this session).\" when the notes say nothing about the row.",
     "After the grade, one or two sentences giving the concrete reason from the notes. Example: \"Very Good (With Hints). Recalled prior concepts very well during the recap with supportive hints.\"",
-    "The grade must match the notes. Do not write \"Excellent.\" for something the notes describe as needing hints, and do not put a percentage in a row when the notes give none. A row with a real negative finding, such as \"Not Completed.\", IS ticked. A row whose comment is \"N/A (Not reported for this session).\" is NOT ticked.",
+    "The grade must match the notes. Do not write \"Excellent.\" for something the notes describe as needing hints, and do not put a percentage in a row when the notes give none. Every row that carries a grade IS ticked, including the hard ones: \"Not Completed.\", \"Very Good (With Hints).\" and \"Partially Completed ...\" all say what happened, so all of them are ticked. sessionProject is ticked the moment the student did any part of the project, however small, and its comment says whether the whole project was finished or how much of it was done. Only \"N/A (Not reported for this session).\" is unticked.",
     "",
     "FIELD 5 — sessionIssues (7 fixed rows, each = short comment)",
     "Order and keys: system (System issues, dashboard, zoom), technical (Technical issue, laptop, software, update), curriculum (Curriculum issue), sessionTime (Increasing session time), setup (Setup issue, mic, camera, environment), studentSide (Student side issue), joiningTime (Joining time issue).",
@@ -210,7 +211,7 @@
     "BEFORE YOU RETURN, CHECK",
     "1. Every number in every text field appears in the notes or the session context. A part the notes call finished in full gives you no number to write; it is said in words, and only the metric becomes 100.",
     "2. No field names a tool, model, library, platform or project the notes do not name.",
-    "3. Every ticked box has a sentence in the notes behind it, and every row carrying \"None.\", \"Punctual.\" or \"N/A (Not reported for this session).\" is unticked.",
+    "3. Every row whose comment describes something that happened is ticked, and every row whose comment is only \"N/A (Not reported for this session).\", or \"None.\" / \"Punctual.\" in a Session Issues row, is unticked. A row with a grade in it and no tick is a bug.",
     "4. Homework status in the feedback matches metrics.homeworkDone, and homework is absent from the feedback when the notes are silent about it.",
     "5. No sentence in generalComment or issuesSummary repeats a sentence from the feedback or from a per-item comment.",
     "6. The feedback says \"you\"; no other field does.",
