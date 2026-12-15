@@ -16,7 +16,8 @@
       tutor: { name: '', apiKey: '', model: 'gemini-3.8-flash', pw: null },
       students: [],
       entries: [],
-      reports: []
+      reports: [],
+      weekMeta: {}
     };
   }
 
@@ -40,6 +41,10 @@
     if (Array.isArray(raw.students)) s.students = raw.students.filter(Boolean);
     if (Array.isArray(raw.entries)) s.entries = raw.entries.filter(Boolean);
     if (Array.isArray(raw.reports)) s.reports = raw.reports.filter(Boolean);
+    if (raw.weekMeta && typeof raw.weekMeta === 'object' && !Array.isArray(raw.weekMeta)) s.weekMeta = raw.weekMeta;
+    s.entries.forEach(function (e) {
+      if (typeof e.description !== 'string') e.description = '';
+    });
     return s;
   }
 
@@ -177,7 +182,7 @@
 
   function countOn(dateISO) { return entriesOn(dateISO).length; }
 
-  function addEntry(dateISO, name, studentId) {
+  function addEntry(dateISO, name, studentId, extra) {
     if (countOn(dateISO) >= MAX_PER_DAY) return null;
     var student = findOrCreateStudent(name, studentId);
     var entry = {
@@ -188,13 +193,22 @@
       studentId: String(studentId || '').trim(),
       lessonCode: '',
       lessonTitle: '',
+      language: '',
+      scheduledTime: '',
       notes: '',
+      description: '',
       status: 'attended',
       statusAt: 0,
       reportId: null,
       createdAt: Date.now(),
       updatedAt: Date.now()
     };
+    if (extra) {
+      ['lessonCode', 'lessonTitle', 'language', 'scheduledTime'].forEach(function (k) {
+        if (extra[k]) entry[k] = String(extra[k]).trim();
+      });
+      if (extra.inherited) entry.inherited = true;
+    }
     state.entries.push(entry);
     save();
     return entry;
@@ -441,6 +455,114 @@
   }
 
 
+  /* ---------- roster carry-over بين الأسابيع ---------- */
+
+  function weekMeta(weekStartISO) {
+    var meta = view().weekMeta || {};
+    return meta[weekStartISO] || null;
+  }
+
+  function setWeekMeta(weekStartISO, patch) {
+    if (!state.weekMeta) state.weekMeta = {};
+    state.weekMeta[weekStartISO] = Object.assign({}, state.weekMeta[weekStartISO] || {}, patch);
+    save();
+    return state.weekMeta[weekStartISO];
+  }
+
+  function weekStartOf(iso) { return toISO(weekStart(fromISO(iso))); }
+
+  function weekEntries(weekStartISO) {
+    var start = fromISO(weekStartISO);
+    var out = [];
+    for (var i = 0; i < 7; i++) out = out.concat(entriesOn(toISO(addDays(start, i))));
+    return out;
+  }
+
+  function previousRosterWeek(weekStartISO) {
+    var seen = {};
+    (view().entries || []).forEach(function (e) {
+      if (e.cover) return;
+      var ws = weekStartOf(e.date);
+      if (ws < weekStartISO) seen[ws] = true;
+    });
+    var keys = Object.keys(seen).sort();
+    return keys.length ? keys[keys.length - 1] : null;
+  }
+
+  function ensureInheritance(weekStartISO) {
+    var meta = weekMeta(weekStartISO) || {};
+    if (meta.detached) return { inheritedFrom: null, detached: true };
+    if (weekEntries(weekStartISO).length) return { inheritedFrom: meta.inheritedFrom || null, detached: false };
+    if (meta.inheritedFrom) return { inheritedFrom: meta.inheritedFrom, detached: false };
+
+    var src = previousRosterWeek(weekStartISO);
+    if (!src) return { inheritedFrom: null, detached: false };
+
+    var srcStart = fromISO(src);
+    var newStart = fromISO(weekStartISO);
+    var clones = [];
+    for (var i = 0; i < 7; i++) {
+      var fromIso = toISO(addDays(srcStart, i));
+      var toIso = toISO(addDays(newStart, i));
+      entriesOn(fromIso).forEach(function (e) {
+        var student = findOrCreateStudent(e.studentName, e.studentId);
+        clones.push({
+          id: uid('entry'),
+          date: toIso,
+          studentRef: student.id,
+          studentName: e.studentName,
+          studentId: e.studentId,
+          lessonCode: e.lessonCode || '',
+          lessonTitle: e.lessonTitle || '',
+          language: e.language || '',
+          scheduledTime: '',
+          notes: '',
+          description: '',
+          status: 'attended',
+          statusAt: 0,
+          reportId: null,
+          inherited: true,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        });
+      });
+    }
+    if (!clones.length) return { inheritedFrom: null, detached: false };
+    state.entries = state.entries.concat(clones);
+    setWeekMeta(weekStartISO, { inheritedFrom: src });
+    return { inheritedFrom: src, detached: false };
+  }
+
+  function detachWeek(weekStartISO) {
+    state.entries = state.entries.filter(function (e) {
+      return !(e.inherited && weekStartOf(e.date) === weekStartISO);
+    });
+    setWeekMeta(weekStartISO, { detached: true, inheritedFrom: null });
+    return true;
+  }
+
+  /* ---------- بحث ---------- */
+
+  function normSearch(s) {
+    return String(s || '')
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function searchStudents(q) {
+    var list = listStudents();
+    var needle = normSearch(q);
+    if (!needle) return list;
+    return list.filter(function (st) {
+      return normSearch(st.name).indexOf(needle) > -1 || normSearch(st.studentId).indexOf(needle) > -1;
+    });
+  }
+
   function deleteStudent(studentId) {
     var student = getStudent(studentId);
     if (!student) return false;
@@ -543,6 +665,13 @@
     attendanceFor: attendanceFor,
     deleteStudent: deleteStudent,
     updateEntry: updateEntry,
+    weekMeta: weekMeta,
+    setWeekMeta: setWeekMeta,
+    weekStartOf: weekStartOf,
+    weekEntries: weekEntries,
+    ensureInheritance: ensureInheritance,
+    detachWeek: detachWeek,
+    searchStudents: searchStudents,
     removeEntry: removeEntry,
     findOrCreateStudent: findOrCreateStudent,
     getStudent: getStudent,
@@ -565,7 +694,8 @@
         tutor: { name: state.tutor.name, model: state.tutor.model },
         students: JSON.parse(JSON.stringify(state.students)),
         entries: JSON.parse(JSON.stringify(state.entries)),
-        reports: JSON.parse(JSON.stringify(state.reports))
+        reports: JSON.parse(JSON.stringify(state.reports)),
+        weekMeta: JSON.parse(JSON.stringify(state.weekMeta || {}))
       };
     }
   };
