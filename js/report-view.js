@@ -171,7 +171,7 @@
 
       (archive ? '' : '<section class="card section">' +
       '<details class="notes-editor"><summary>' + t('editNotes') + '</summary>' +
-      '<textarea class="textarea" id="regen-notes">' + esc(report.notes) + '</textarea>' +
+      '<textarea class="textarea" id="regen-notes" placeholder="' + t('descPlaceholder') + '">' + esc(report.notes) + '</textarea>' +
       '<div class="row" style="margin-top:10px">' +
       '<button class="btn btn-primary btn-sm" type="button" data-action="regenerate" data-report="' + pid + '">' + t('regen') + '</button>' +
       '<span class="small muted">' + t('regenNote') + '</span>' +
