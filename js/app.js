@@ -304,10 +304,7 @@
       lessonCode: (entry.lessonCode || '').trim(),
       lessonTitle: (entry.lessonTitle || '').trim(),
       dateISO: entry.date,
-      notes: [
-        (entry.description || '').trim(),
-        (entry.notes || '').trim()
-      ].filter(Boolean).join('\n\n'),
+      notes: (entry.notes || '').trim(),
       recent: recentReports(entry.studentName.trim(), (entry.studentId || '').trim())
     };
   }
@@ -391,7 +388,7 @@
     if (!entry) return;
     if (Store.entryStatus(entry) !== 'attended') { toast(t('toastSessionOff'), true); return; }
     if (entry.studentName.trim().length < 2) { toast(t('toastWriteName'), true); return; }
-    if ((entry.notes || '').trim().length < 10 && (entry.description || '').trim().length < 10) { toast(t('toastWriteNotes'), true); return; }
+    if ((entry.notes || '').trim().length < 10) { toast(t('toastWriteNotes'), true); return; }
     var tutor = Store.getTutor();
     if (!tutor.apiKey) { toast(t('toastAddKey'), true); location.hash = '#/settings'; return; }
 
