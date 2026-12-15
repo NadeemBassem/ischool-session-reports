@@ -14,7 +14,8 @@
     var st = Store.entryStatus(entry);
     var report = entry.reportId ? Store.getReport(entry.reportId) : null;
     var dateLabel = Store.formatLong(Store.fromISO(entry.date));
-    var ready = entry.studentName.trim().length > 1 && entry.notes.trim().length > 10 && st === 'attended';
+    var hasText = (entry.notes || '').trim().length > 10 || (entry.description || '').trim().length > 10;
+    var ready = entry.studentName.trim().length > 1 && hasText && st === 'attended';
 
     var marks =
       '<div class="session-marks">' +
@@ -61,6 +62,9 @@
       '<div class="field"><label for="s-title">' + t('lessonTitle') + '</label>' +
       '<input class="input" id="s-title" data-field="lessonTitle" value="' + esc(entry.lessonTitle) + '"></div>' +
       '</div>' +
+      '<div class="field session-desc"><div class="field-head"><label for="s-desc">' + t('sessionDesc') + '</label>' +
+      '<span class="field-hint">' + t('descHint') + '</span></div>' +
+      '<textarea class="textarea" id="s-desc" data-field="description" placeholder="' + t('descPlaceholder') + '">' + esc(entry.description || '') + '</textarea></div>' +
       '<div class="field session-notes"><label for="s-notes">' + t('sessionNotes') + '</label>' +
       '<textarea class="textarea" id="s-notes" data-field="notes" placeholder="' + t('notesPlaceholder') + '">' + esc(entry.notes) + '</textarea></div>' +
       marks +
