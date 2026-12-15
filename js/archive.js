@@ -22,6 +22,10 @@
         var copy = {};
         Object.keys(e || {}).forEach(function (k) { copy[k] = e[k]; });
         if (copy.status !== 'absent' && copy.status !== 'frozen') copy.status = 'attended';
+        var desc = typeof copy.description === 'string' ? copy.description.trim() : '';
+        var notes = typeof copy.notes === 'string' ? copy.notes.trim() : '';
+        copy.notes = desc ? (notes ? desc + '\n\n' + notes : desc) : notes;
+        delete copy.description;
         return copy;
       }),
       reports: obj.reports
