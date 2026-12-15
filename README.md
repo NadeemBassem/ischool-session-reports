@@ -28,6 +28,10 @@ The picker in Settings offers three free-tier models. The default, `gemini-3.8-f
 ## Daily use
 
 - **Week** shows Saturday to Friday, in that order. Thursday and Friday are marked as days off. Each day takes up to five students; a sixth is blocked. Every day card shows the long date (`Monday, 14 December 2026` in English, `الاثنين، 14 ديسمبر 2026` in Arabic) worked out from the date itself, so nothing is typed by hand.
+- **Import a screenshot.** Each day has **Import screenshot**. Pick one or more images of the iSchool dashboard session list, or drop them on the day card, and the app reads them with Gemini vision using your own key. It opens a review list: one row per student with the lesson code, lesson title, name, ID, language and time, all editable, plus a flag on any row the model was unsure about or that needs a fix (missing ID, an ID not in the S-123456 form, or a name and ID that arrived swapped, which the app corrects and marks). Nothing is saved until you press **Add the students**. The screenshot itself is not stored; like the notes, it only goes to Gemini.
+- **وصف السيشن** sits above the notes on the session screen: write what actually happened there, and generation works from it. Either box is enough on its own; when both have text, the description goes first.
+- **Roster carry-over.** The students in one week become the next week's roster automatically, on the same weekdays, with empty notes and no reports. A banner on the week says where they came from, and **Detach this week** removes the inherited cards and leaves that week standing on its own (the students and their reports are not touched). Any week you edit by hand keeps its own cards and is never overwritten.
+- **Search.** The Students page has a search box that matches on the student name or the ID, ignoring Arabic diacritics and alef/ya/ta-marbuta spelling differences.
 - **A student card** is one compact row: the photo or the student's initials, the name, the student ID, a badge if the session is a cover session, a status chip (present / absent / frozen) once the session is marked, and a delete button. **+ Add student** inside a day asks for the name and the student ID, nothing else.
 - **While a report is generating**, a status line next to the button counts the seconds, and **Cancel** stops the request. If Gemini fails, times out or answers with something unusable, the app stops waiting after 90 seconds at most, says what happened in plain words, shows the provider's own error under **Technical detail**, and offers **Try again**. It never spins forever.
 - **Open the card** to reach the session screen: the photo block, the lesson code and title, the notes box, then two buttons side by side, **الطالب غايب** (student absent) and **freeze للسيشن**. Marking either one stores the status and hides generation, because there is nothing to write about a session that did not happen. An **undo** row brings it back to present. Press **Generate report** once the notes are in.
@@ -92,7 +96,8 @@ js/store.js           localStorage schema, students, entries, reports, attendanc
 js/i18n.js            Arabic/English strings, language switch, date formatting
 js/gemini.js          prompt, response schema, API call and error messages
 js/views.js           setup, week, cover sessions, students, settings screens
-js/session-view.js    the opened session: notes, absent/frozen, photo
+js/session-view.js    the opened session: description, notes, absent/frozen, photo
+js/import-view.js     the review list for students read from a screenshot
 js/photo.js           downscale and re-encode a student photo to a data URL
 js/report-view.js     report screen, student dashboard, plain-text export
 js/app.js             routing, events, generation flow
