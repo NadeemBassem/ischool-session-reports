@@ -223,45 +223,6 @@
     "8. Return only the JSON object that matches the schema."
   ].join('\n');
 
-  /* ---------- قراءة لستة السيشن من صورة الداشبورد ---------- */
-
-  var ROSTER_SCHEMA = {
-    type: 'OBJECT',
-    properties: {
-      rows: {
-        type: 'ARRAY',
-        description: 'One item per student row visible in the screenshot, top to bottom. Empty when the image is not a session list.',
-        items: {
-          type: 'OBJECT',
-          properties: {
-            lessonCode: { type: 'STRING', description: 'The lesson code such as L12, exactly as shown. Empty string when the row has none.' },
-            lessonTitle: { type: 'STRING', description: 'The lesson title exactly as shown, in its own language.' },
-            studentName: { type: 'STRING', description: 'The student name exactly as shown, in its own script (Arabic stays Arabic). Never the ID, never the lesson.' },
-            studentId: { type: 'STRING', description: 'The student ID exactly as shown, normally S- followed by digits. Empty string when it cannot be read.' },
-            language: { type: 'STRING', enum: ['Arabic', 'English', 'Other'], description: 'The language label shown for the row, or Other when none is shown.' },
-            time: { type: 'STRING', description: 'The scheduled time exactly as shown (for example 5:30 PM), or empty when it is not legible.' },
-            unsure: { type: 'BOOLEAN', description: 'True when any field of this row was hard to read or ambiguous. False only when every field was clear.' },
-            unsureReason: { type: 'STRING', description: 'Short reason naming the unclear field, or empty when unsure is false.' }
-          },
-          required: ['lessonCode', 'lessonTitle', 'studentName', 'studentId', 'language', 'time', 'unsure', 'unsureReason']
-        }
-      }
-    },
-    required: ['rows']
-  };
-
-  var ROSTER_SYSTEM = [
-    'You read a screenshot of a tutor dashboard session list and return the students in it as structured rows.',
-    'Rules:',
-    '1. One row per student row in the list, in the order they appear. Ignore headers, tabs, buttons, navigation and any text that is not a student row.',
-    '2. Copy what the image shows. Never complete a name, a title or an ID from memory or from another row.',
-    '3. The student name and the student ID are different fields. The ID looks like S-158573. If a row shows them in the opposite visual order, still put the name in studentName and the ID in studentId.',
-    '4. Arabic names stay in Arabic exactly as written, with their own spelling. Do not transliterate, translate or reorder the words.',
-    '5. When a field cannot be read with confidence, leave it empty rather than guessing, and set unsure to true with a short reason naming that field.',
-    '6. The lesson code and title repeat on several rows; that is expected, copy them onto each row.',
-    '7. Return only the JSON object that matches the schema.'
-  ].join('\n');
-
   function clip(s, n) {
     s = String(s || '');
     return s.length > (n || 420) ? s.slice(0, n || 420) + '…' : s;
@@ -546,26 +507,6 @@
     throw timeoutError(Math.round(totalMs / 1000));
   }
 
-  /* قراءة صورة أو أكتر لنفس اليوم وإرجاع صفوف الطلاب */
-  async function extractRoster(ctx, live) {
-    live = live || {};
-    var parts = [{ text: 'Read this session list and return the students. Session date for context only: ' + (ctx.dateLabel || 'unknown') }];
-    (ctx.images || []).forEach(function (img) {
-      if (!img || !img.base64) return;
-      parts.push({ inlineData: { mimeType: img.mimeType || 'image/jpeg', data: img.base64 } });
-    });
-    var body = await callApi({
-      apiKey: ctx.apiKey,
-      model: ctx.model,
-      parts: parts,
-      system: ROSTER_SYSTEM,
-      schema: ROSTER_SCHEMA,
-      budget: timeoutMs
-    }, 'camel');
-    var data = parseReply(body, ctx.model);
-    return (data && data.rows) || [];
-  }
-
   function abort() {
     abortedByUser = true;
     if (activeCtrl) activeCtrl.abort('user');
@@ -593,8 +534,6 @@
     SCHEMA: SCHEMA,
     SYSTEM_PROMPT: SYSTEM_PROMPT,
     generate: generate,
-    extractRoster: extractRoster,
-    ROSTER_SCHEMA: ROSTER_SCHEMA,
     testKey: testKey,
     vocab: { strengths: STRENGTHS, weaknesses: WEAKNESSES, complaints: COMPLAINTS }
   };
