@@ -487,37 +487,9 @@
 
   var studentQuery = '';
 
-  function readImageForVision(file) {
-    return new Promise(function (resolve, reject) {
-      if (!window.Photo || !Photo.isImage(file)) { reject(new Error('notimage')); return; }
-      var url = URL.createObjectURL(file);
-      var img = new Image();
-      img.onload = function () {
-        var max = 1600;
-        var scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
-        var w = Math.max(1, Math.round((img.width || 1) * scale));
-        var h = Math.max(1, Math.round((img.height || 1) * scale));
-        var canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-        try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
-        var out = canvas.toDataURL('image/jpeg', 0.85);
-        resolve({ mimeType: 'image/jpeg', base64: out.split(',')[1] });
-      };
-      img.onerror = function () {
-        try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
-        reject(new Error('badimage'));
-      };
-      img.src = url;
-    });
-  }
-
   async function importFromFiles(files, dateISO) {
     var list = Array.prototype.slice.call(files || []);
     if (!list.length || !dateISO) return;
-    var tutor = Store.getTutor();
-    if (!tutor.apiKey) { toast(t('toastAddKey'), true); location.hash = '#/settings'; return; }
     var dayEl = document.querySelector('[data-drop="' + dateISO + '"]');
     var btn = dayEl ? dayEl.querySelector('[data-action="import-open"]') : null;
     var label = Store.formatLong(Store.fromISO(dateISO));
@@ -526,24 +498,22 @@
     busy(btn, true, t('importReading'));
     showGenStatus(btn);
     try {
-      var images = [];
-      for (var i = 0; i < list.length; i++) images.push(await readImageForVision(list[i]));
-      var rows = await Gemini.extractRoster({
-        apiKey: tutor.apiKey,
-        model: tutor.model,
-        images: images,
-        dateLabel: label
-      }, {
-        onNote: function (kind) {
-          if (kind === 'thinking-fallback') showGenStatus(btn, t('genThinkingFallback'));
+      var rows = await OCR.extractMany(list, function (m) {
+        if (!m || !m.status) return;
+        if (m.status === 'recognizing text') {
+          showGenStatus(btn, t('ocrProgress', { n: Math.round((m.progress || 0) * 100) }));
+        } else {
+          showGenStatus(btn, t('ocrLoading'));
         }
       });
       clearGenStatus();
       if (!rows || !rows.length) { toast(t('importEmpty'), true); return; }
       ImportView.open(rows, dateISO, { dateLabel: label });
     } catch (e) {
+      clearGenStatus();
       if (e && e.message === 'notimage') { toast(t('photoBad'), true); return; }
-      showGenError(btn, e, 'data-import="' + dateISO + '"');
+      if (e && e.message === 'no-engine') { toast(t('ocrNoEngine'), true); return; }
+      showGenError(btn, { friendly: t('ocrFailed'), detail: (e && e.message) || 'OCR failed' }, 'data-import="' + dateISO + '"');
     } finally {
       busy(btn, false);
     }
