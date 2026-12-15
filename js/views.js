@@ -208,6 +208,11 @@
       '</div></form>';
   }
 
+  function importControls(iso) {
+    return '<button class="btn btn-sm btn-ghost import-btn" type="button" data-action="import-open" data-date="' + iso + '">' + t('importBtn') + '</button>' +
+      '<input type="file" class="import-input" accept="image/*" multiple hidden data-date="' + iso + '">';
+  }
+
   function day(dayDate) {
     var iso = Store.toISO(dayDate);
     var list = Store.entriesOn(iso);
@@ -216,7 +221,7 @@
     var adding = addDay === iso && canAdd;
 
     return '' +
-      '<section class="day card' + (isWork ? '' : ' is-off') + '" data-day="' + iso + '">' +
+      '<section class="day card' + (isWork ? '' : ' is-off') + '" data-day="' + iso + '" data-drop="' + iso + '">' +
       '<div class="day-head">' +
       '<span class="day-name">' + Store.dayName(dayDate) + '</span>' +
       '<span class="day-date">' + Store.formatDay(dayDate) + '</span>' +
@@ -230,10 +235,10 @@
         ? addForm(iso, false)
         : (canAdd
             ? (list.length
-                ? '<div class="day-foot"><button class="btn btn-sm" type="button" data-action="add-entry" data-date="' + iso + '">' + t('addStudent') + '</button></div>'
+                ? '<div class="day-foot"><button class="btn btn-sm" type="button" data-action="add-entry" data-date="' + iso + '">' + t('addStudent') + '</button>' + importControls(iso) + '</div>'
                 : '<div class="day-empty-row"><p class="day-empty">' + t('dayEmpty') + '</p>' +
-                  '<button class="btn btn-sm" type="button" data-action="add-entry" data-date="' + iso + '">' + t('addStudent') + '</button></div>')
-            : '<div class="day-foot"><span class="limit-note">' + t('limitNote', { max: MAX }) + '</span></div>')) +
+                  '<button class="btn btn-sm" type="button" data-action="add-entry" data-date="' + iso + '">' + t('addStudent') + '</button>' + importControls(iso) + '</div>')
+            : '<div class="day-foot"><span class="limit-note">' + t('limitNote', { max: MAX }) + '</span>' + importControls(iso) + '</div>')) +
       '</section>';
   }
 
@@ -255,6 +260,22 @@
       '</section>';
   }
 
+  function inheritBar(weekStartISO) {
+    var meta = Store.weekMeta(weekStartISO);
+    if (!meta) return '';
+    if (meta.detached) {
+      return '<div class="inherit-bar is-detached">' +
+        '<span class="inherit-text">' + t('inheritDetached') + '</span>' +
+        '</div>';
+    }
+    if (!meta.inheritedFrom) return '';
+    return '<div class="inherit-bar">' +
+      '<span class="inherit-badge">' + t('inheritBadge') + '</span>' +
+      '<span class="inherit-text">' + esc(t('inheritNote', { date: Store.formatDay(Store.fromISO(meta.inheritedFrom)) })) + '</span>' +
+      '<button class="btn btn-sm btn-ghost" type="button" data-action="detach-week" data-week="' + weekStartISO + '">' + t('inheritDetach') + '</button>' +
+      '</div>';
+  }
+
   function week(weekStartISO) {
     var start = Store.fromISO(weekStartISO);
     var days = [];
@@ -274,6 +295,7 @@
       '<button class="btn btn-sm" type="button" data-action="week-next">' + t('weekNext') + '</button>' +
       (thisWeek ? '' : '<button class="btn btn-sm btn-ghost" type="button" data-action="week-today">' + t('weekThis') + '</button>') +
       '</div></div>' +
+      inheritBar(weekStartISO) +
       '<div class="week-days">' + days.map(day).join('') + '</div>' +
       coverCard(weekStartISO) +
       '</main>';
@@ -281,9 +303,9 @@
 
   /* ---------- students ---------- */
 
-  function studentsGrid(base) {
+  function studentsGrid(base, listIn) {
     base = base || '#/student/';
-    var list = Store.listStudents();
+    var list = listIn || Store.listStudents();
     if (!list.length) return '<div class="card empty">' + t('noStudents') + '</div>';
     return '<div class="students-grid">' + list.map(function (s) {
       var reports = Store.reportsForStudent(s.id);
@@ -298,11 +320,20 @@
     }).join('') + '</div>';
   }
 
-  function students() {
+  function students(query) {
+    var q = String(query || '');
+    var list = Store.searchStudents(q);
+    var grid = !list.length
+      ? '<div class="card empty">' + esc(q ? t('searchNone') : t('noStudents')) + '</div>'
+      : studentsGrid('#/student/', list);
     return topbar('students') +
       '<main class="container">' +
       '<div class="page-head"><div><h1>' + t('studentsTitle') + '</h1><div class="sub">' + t('studentsSub') + '</div></div></div>' +
-      studentsGrid('#/student/') + '</main>';
+      '<div class="search-bar">' +
+      '<input class="input search-input" id="student-search" type="search" dir="auto" autocomplete="off" placeholder="' + t('searchPlaceholder') + '" value="' + esc(q) + '" aria-label="' + t('searchPlaceholder') + '">' +
+      '<span class="search-count" id="search-count">' + esc(t('searchCount', { n: list.length })) + '</span>' +
+      '</div>' +
+      '<div id="students-results">' + grid + '</div></main>';
   }
 
   /* ---------- settings ---------- */
