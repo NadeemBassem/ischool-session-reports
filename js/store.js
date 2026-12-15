@@ -42,8 +42,12 @@
     if (Array.isArray(raw.entries)) s.entries = raw.entries.filter(Boolean);
     if (Array.isArray(raw.reports)) s.reports = raw.reports.filter(Boolean);
     if (raw.weekMeta && typeof raw.weekMeta === 'object' && !Array.isArray(raw.weekMeta)) s.weekMeta = raw.weekMeta;
+    /* حقل واحد بقى: أي وصف قديم بيتدمج في الملاحظات مرة واحدة، الوصف الأول */
     s.entries.forEach(function (e) {
-      if (typeof e.description !== 'string') e.description = '';
+      var desc = typeof e.description === 'string' ? e.description.trim() : '';
+      var notes = typeof e.notes === 'string' ? e.notes.trim() : '';
+      e.notes = desc ? (notes ? desc + '\n\n' + notes : desc) : notes;
+      delete e.description;
     });
     return s;
   }
@@ -52,7 +56,17 @@
     try {
       var raw = localStorage.getItem(KEY);
       if (!raw) return blank();
-      return normalize(JSON.parse(raw));
+      var parsed = JSON.parse(raw);
+      var hadDescription = !!(parsed && Array.isArray(parsed.entries) && parsed.entries.some(function (e) {
+        return e && typeof e.description === 'string' && e.description.trim();
+      }));
+      var loaded = normalize(parsed);
+      /* الهجرة بتتكتب مرة واحدة عشان الشكل القديم مايفضلش في التخزين */
+      if (hadDescription) {
+        state = loaded;
+        save();
+      }
+      return loaded;
     } catch (e) {
       persistent = false;
       return blank();
@@ -196,7 +210,6 @@
       language: '',
       scheduledTime: '',
       notes: '',
-      description: '',
       status: 'attended',
       statusAt: 0,
       reportId: null,
