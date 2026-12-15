@@ -876,3 +876,7 @@ html[data-theme="light"] .gen-error { background: #FFF3F4; }
   .imp-f-title { grid-column: 1 / -1; }
   .imp-list { max-height: 50vh; }
 }
+
+.gen-model-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
+.gen-model-label { font-size: 12.5px; color: var(--ink-3); }
+.gen-model-select { max-width: 240px; padding: 7px 10px; font-size: 13px; }
