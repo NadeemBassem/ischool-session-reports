@@ -6,6 +6,10 @@
   /* حد أقصى صارم لأي محاولة توليد. بعد كده بنقطع الطلب وبنقول للمستخدم إيه اللي حصل. */
   var TIMEOUT_MS = 90000;
   var timeoutMs = TIMEOUT_MS;
+  var TOTAL_MS = 180000;
+  var totalMs = TOTAL_MS;
+  var RETRY_ATTEMPTS = 3;
+  var RETRY_WAITS = [1500, 4000];
   var SLOW_AFTER_MS = 25000;
   var activeCtrl = null;
   var abortedByUser = false;
@@ -464,15 +468,26 @@
     }
   }
 
-  async function generate(ctx, live) {
-    live = live || {};
-    var deadline = Date.now() + timeoutMs;
+  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+  function isTransient(e) {
+    if (!e) return false;
+    if (e.code === 'timeout') return true;
+    return e.status === 503 || e.status === 429 || e.status === 500;
+  }
+
+  function busyMessage() {
+    return 'موديل Gemini مشغول على سيرفر Google دلوقتي، وده حصل بعد كذا محاولة. المشكلة مش في مفتاحك ولا في بياناتك. جرّب بعد دقيقة، أو بدّل الموديل من الاختيار اللي تحت.';
+  }
+
+  async function attemptGenerate(ctx, live, budget) {
+    var deadline = Date.now() + budget;
     var modes = ['camel', 'snake', 'none'];
     var lastErr = null;
 
     for (var i = 0; i < modes.length; i++) {
       var remaining = deadline - Date.now();
-      if (remaining < Math.min(5000, timeoutMs / 3)) break;
+      if (remaining < Math.min(5000, budget / 3)) break;
       try {
         var body = await callApi({
           apiKey: ctx.apiKey,
@@ -488,7 +503,47 @@
         if (live.onNote) live.onNote('thinking-fallback');
       }
     }
-    throw lastErr || timeoutError(Math.round(timeoutMs / 1000));
+    throw lastErr || timeoutError(Math.round(budget / 1000));
+  }
+
+  async function generate(ctx, live) {
+    live = live || {};
+    var started = Date.now();
+    var attempt = 0;
+    var lastErr = null;
+
+    while (attempt < RETRY_ATTEMPTS) {
+      var left = totalMs - (Date.now() - started);
+      if (attempt > 0 && left < 8000) break;
+      if (left < 3000) break;
+      attempt += 1;
+      try {
+        return await attemptGenerate(ctx, live, Math.min(timeoutMs, left));
+      } catch (e) {
+        lastErr = e;
+        if (abortedByUser) throw e;
+        if (!isTransient(e)) throw e;
+        if (attempt >= RETRY_ATTEMPTS) break;
+        var pause = RETRY_WAITS[attempt - 1] || 8000;
+        if (Date.now() - started + pause + 8000 > totalMs) break;
+        if (live.onRetry) live.onRetry({ attempt: attempt + 1, of: RETRY_ATTEMPTS, waitMs: pause, error: e });
+        await wait(pause);
+        if (abortedByUser) throw fail('cancelled', 'اتلغى التوليد.', 'CANCELLED by user');
+      }
+    }
+
+    if (lastErr) {
+      lastErr.attempts = attempt;
+      lastErr.transient = true;
+      if (lastErr.status === 503) {
+        lastErr.friendly = busyMessage();
+      } else if (lastErr.code === 'timeout') {
+        var tries = attempt === 1 ? 'محاولة واحدة' : attempt + ' محاولات';
+        lastErr.friendly = 'الموديل ماردش في ' + tries + ' (حوالي ' + Math.round((Date.now() - started) / 1000) + ' ثانية). جرّب تاني، أو بدّل الموديل من الاختيار اللي تحت.';
+      }
+      throw lastErr;
+    }
+    throw timeoutError(Math.round(totalMs / 1000));
   }
 
   /* قراءة صورة أو أكتر لنفس اليوم وإرجاع صفوف الطلاب */
@@ -533,6 +588,8 @@
     SLOW_AFTER_MS: SLOW_AFTER_MS,
     abort: abort,
     setTimeoutMs: function (ms) { timeoutMs = Math.max(1000, Number(ms) || TIMEOUT_MS); },
+    setTotalMs: function (ms) { totalMs = Math.max(2000, Number(ms) || TOTAL_MS); },
+    TOTAL_MS: TOTAL_MS,
     SCHEMA: SCHEMA,
     SYSTEM_PROMPT: SYSTEM_PROMPT,
     generate: generate,
