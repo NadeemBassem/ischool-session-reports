@@ -5,32 +5,23 @@
   var t = I18N.t;
   var esc = Views.esc;
 
-  var ID_RE = /^s\s*-?\s*\d{3,}$/i;
+  var ID_RE = /(?:^|\s)[Ss5\u0665]\s*[-\u2013\u2014:]\s*(\d{4,7})/;
 
-  function looksLikeId(v) { return ID_RE.test(String(v || '').replace(/\u200f|\u200e/g, '').trim()); }
-
-  /* الاسم والـID ساعات بيتقروا متبدلين في الصورة. بنصلحهم هنا وبنقول للمستخدم. */
-  function fixSwap(row) {
-    var name = String(row.studentName || '').trim();
-    var sid = String(row.studentId || '').trim();
-    if (looksLikeId(name) && sid && !looksLikeId(sid)) {
-      return { name: sid, sid: name, swapped: true };
-    }
-    return { name: name, sid: sid, swapped: false };
+  /* اسم الطالب والـID في نص واحد في الشيت، وبنفصلهم وقت الحفظ بس */
+  function splitNameId(text) {
+    var v = String(text || '').replace(/[@\u00B7\u2022]+/g, ' ').replace(/\s+/g, ' ').trim();
+    var m = v.match(ID_RE);
+    var id = m ? 'S-' + m[1] : '';
+    var name = (m ? v.replace(ID_RE, ' ') : v).replace(/\s+/g, ' ').trim();
+    return { name: name, id: id };
   }
 
   function rowHtml(row, index) {
-    var fixed = fixSwap(row);
-    var flagged = !!(row.unsure || fixed.swapped || !fixed.name || !fixed.sid || !looksLikeId(fixed.sid));
+    var combined = String(row.studentName || '').replace(/[@\u00B7\u2022]+$/g, '').replace(/\s+/g, ' ').trim();
     var reasons = [];
     if (row.unsure && row.unsureReason) reasons.push(row.unsureReason);
-    if (fixed.swapped) reasons.push(t('importSwapped'));
-    if (!fixed.sid) reasons.push(t('importNoId'));
-    else if (!looksLikeId(fixed.sid)) reasons.push(t('importBadId'));
-    if (!fixed.name) reasons.push(t('importNoName'));
-
-    var langs = ['Arabic', 'English', 'Other'];
-    var lang = langs.indexOf(row.language) > -1 ? row.language : 'Arabic';
+    if (combined.length < 2) reasons.push(t('importNoName'));
+    var flagged = reasons.length > 0;
 
     return '<div class="imp-row' + (flagged ? ' is-flagged' : '') + '" data-row="' + index + '">' +
       '<div class="imp-row-head">' +
@@ -38,22 +29,15 @@
       (flagged ? '<span class="imp-flag">' + esc(reasons.join(' · ')) + '</span>' : '<span class="imp-ok">' + esc(t('importClean')) + '</span>') +
       '<button class="icon-btn imp-del" type="button" data-action="imp-remove" aria-label="' + t('cancel') + '">' + Views.icon('close') + '</button>' +
       '</div>' +
-      '<div class="imp-fields">' +
-      '<label class="imp-f"><span>' + t('studentName') + '</span>' +
-      '<input class="input" name="name" dir="auto" autocomplete="off" value="' + esc(fixed.name) + '"></label>' +
-      '<label class="imp-f"><span>' + t('studentIdLabel') + '</span>' +
-      '<input class="input" name="sid" dir="ltr" autocomplete="off" value="' + esc(fixed.sid) + '"></label>' +
-      '<label class="imp-f imp-f-code"><span>' + t('lessonCode') + '</span>' +
+      '<div class="imp-fields imp-fields-4">' +
+      '<label class="imp-f imp-f-name"><span>' + t('importNameId') + '</span>' +
+      '<input class="input" name="name" dir="auto" autocomplete="off" value="' + esc(combined) + '"></label>' +
+      '<label class="imp-f imp-f-code"><span>' + t('lectureNo') + '</span>' +
       '<input class="input" name="lessonCode" dir="ltr" autocomplete="off" value="' + esc(row.lessonCode || '') + '"></label>' +
       '<label class="imp-f imp-f-title"><span>' + t('lessonTitle') + '</span>' +
       '<input class="input" name="lessonTitle" dir="auto" autocomplete="off" value="' + esc(row.lessonTitle || '') + '"></label>' +
       '<label class="imp-f imp-f-time"><span>' + t('scheduledTime') + '</span>' +
       '<input class="input" name="time" dir="ltr" autocomplete="off" value="' + esc(row.time || '') + '"></label>' +
-      '<label class="imp-f imp-f-lang"><span>' + t('language') + '</span>' +
-      '<select class="input" name="language">' +
-      langs.map(function (l) {
-        return '<option value="' + l + '"' + (l === lang ? ' selected' : '') + '>' + l + '</option>';
-      }).join('') + '</select></label>' +
       '</div></div>';
   }
 
@@ -61,8 +45,9 @@
     close();
     var list = (rows || []).slice();
     var flagged = list.filter(function (r) {
-      var f = fixSwap(r);
-      return r.unsure || f.swapped || !f.name || !f.sid || !looksLikeId(f.sid);
+      var text = String(r.studentName || '').replace(/[@\u00B7\u2022]+$/g, '').trim();
+      var parts = splitNameId(text);
+      return r.unsure || !parts.name || !parts.id;
     }).length;
 
     var el = document.createElement('div');
@@ -103,17 +88,17 @@
         var input = n.querySelector('[name="' + name + '"]');
         return input ? String(input.value || '').trim() : '';
       };
-      var name = get('name');
-      var sid = get('sid');
-      var lang = n.querySelector('[name="language"]');
+      var combined = get('name');
+      var parts = splitNameId(combined);
       rows.push({
-        studentName: name,
-        studentId: sid,
+        combined: combined,
+        /* لو الاسم نفسه مش مقروء، بنحط الـID في خانة الاسم عشان الكارت مايفضلش فاضي */
+        studentName: parts.name || parts.id,
+        studentId: parts.id,
         lessonCode: get('lessonCode'),
         lessonTitle: get('lessonTitle'),
         scheduledTime: get('time'),
-        language: lang ? lang.value : 'Arabic',
-        valid: name.length > 1 && !!sid
+        valid: combined.length > 1
       });
     }
     return rows;
@@ -131,5 +116,5 @@
 
   function has() { return !!document.getElementById('import-modal'); }
 
-  window.ImportView = { open: open, close: close, collect: collect, removeRow: removeRow, has: has, looksLikeId: looksLikeId };
+  window.ImportView = { open: open, close: close, collect: collect, removeRow: removeRow, has: has, splitNameId: splitNameId };
 })();
