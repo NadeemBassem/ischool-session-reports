@@ -28,7 +28,7 @@ The picker in Settings offers three free-tier models. The default, `gemini-3.8-f
 ## Daily use
 
 - **Week** shows Saturday to Friday, in that order. Thursday and Friday are marked as days off. Each day takes up to five students; a sixth is blocked. Every day card shows the long date (`Monday, 14 December 2026` in English, `الاثنين، 14 ديسمبر 2026` in Arabic) worked out from the date itself, so nothing is typed by hand.
-- **Import a screenshot.** Each day has **Import screenshot**. Pick one or more images of the iSchool dashboard session list, or drop them on the day card, and the app reads them with Gemini vision using your own key. It opens a review list: one row per student with the lesson code, lesson title, name, ID, language and time, all editable, plus a flag on any row the model was unsure about or that needs a fix (missing ID, an ID not in the S-123456 form, or a name and ID that arrived swapped, which the app corrects and marks). Nothing is saved until you press **Add the students**. The screenshot itself is not stored; like the notes, it only goes to Gemini.
+- **Import a screenshot.** Each day has **Import screenshot**. Pick one or more images of the iSchool dashboard session list, or drop them on the day card, and the app reads them on your own device with Tesseract OCR (Arabic + English). No API key, no cost, nothing uploaded: the image never leaves the browser. Rows are split by the separator lines in the screenshot itself, each row is read on its own, the student ID is pulled out by its `S-` pattern, and the name is what is left on the row. It opens a review list: one row per student with the lesson code, lesson title, name, ID, language and time, all editable, plus a flag on any row the model was unsure about or that needs a fix (missing ID, an ID not in the S-123456 form, or a name and ID that arrived swapped, which the app corrects and marks). Nothing is saved until you press **Add the students**. The screenshot itself is not stored; like the notes, it only goes to Gemini.
 - **وصف السيشن** sits above the notes on the session screen: write what actually happened there, and generation works from it. Either box is enough on its own; when both have text, the description goes first.
 - **Roster carry-over.** The students in one week become the next week's roster automatically, on the same weekdays, with empty notes and no reports. A banner on the week says where they came from, and **Detach this week** removes the inherited cards and leaves that week standing on its own (the students and their reports are not touched). Any week you edit by hand keeps its own cards and is never overwritten.
 - **Search.** The Students page has a search box that matches on the student name or the ID, ignoring Arabic diacritics and alef/ya/ta-marbuta spelling differences.
@@ -100,9 +100,13 @@ js/gemini.js          prompt, response schema, API call and error messages
 js/views.js           setup, week, cover sessions, students, settings screens
 js/session-view.js    the opened session: description, notes, absent/frozen, photo
 js/import-view.js     the review list for students read from a screenshot
+js/ocr.js             local OCR: row bands, per-row recognition, field extraction
+vendor/tesseract/     Tesseract.js script, worker, wasm core, ara + eng traineddata
 js/photo.js           downscale and re-encode a student photo to a data URL
 js/report-view.js     report screen, student dashboard, plain-text export
 js/app.js             routing, events, generation flow
 ```
 
 No build step, no npm, no bundler: the scripts are plain `<script>` tags in that order.
+
+Screenshot import needs the app served over http (GitHub Pages, or any local server). Opened straight from disk with `file://`, the browser refuses to start the OCR worker, so import reports that the reading engine is not loaded; everything else in the app still works from disk.
