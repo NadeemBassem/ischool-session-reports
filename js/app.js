@@ -87,12 +87,13 @@
     var snap = Store.snapshot();
     var payload = {
       app: 'ischool-session-reports',
-      schemaVersion: 3,
+      schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       tutorName: snap.tutor.name || '',
       students: snap.students,
       entries: snap.entries,
-      reports: snap.reports
+      reports: snap.reports,
+      weekMeta: snap.weekMeta || {}
     };
     var json = JSON.stringify(payload, null, 2);
     var blob = new Blob([json], { type: 'application/json' });
@@ -273,11 +274,12 @@
     if (view === 'setup') { location.replace('#/week'); return; }
 
     if (view === 'week') {
+      Store.ensureInheritance(weekISO);
       render(Views.week(weekISO));
     } else if (view === 'session' && parts[1]) {
       render(SessionView.session(parts[1]));
     } else if (view === 'students') {
-      render(Views.students());
+      render(Views.students(studentQuery));
     } else if (view === 'student' && parts[1]) {
       render(ReportView.student(parts[1]));
     } else if (view === 'report' && parts[1]) {
@@ -302,7 +304,10 @@
       lessonCode: (entry.lessonCode || '').trim(),
       lessonTitle: (entry.lessonTitle || '').trim(),
       dateISO: entry.date,
-      notes: entry.notes.trim(),
+      notes: [
+        (entry.description || '').trim(),
+        (entry.notes || '').trim()
+      ].filter(Boolean).join('\n\n'),
       recent: recentReports(entry.studentName.trim(), (entry.studentId || '').trim())
     };
   }
@@ -365,7 +370,7 @@
     if (!entry) return;
     if (Store.entryStatus(entry) !== 'attended') { toast(t('toastSessionOff'), true); return; }
     if (entry.studentName.trim().length < 2) { toast(t('toastWriteName'), true); return; }
-    if (entry.notes.trim().length < 10) { toast(t('toastWriteNotes'), true); return; }
+    if ((entry.notes || '').trim().length < 10 && (entry.description || '').trim().length < 10) { toast(t('toastWriteNotes'), true); return; }
     var tutor = Store.getTutor();
     if (!tutor.apiKey) { toast(t('toastAddKey'), true); location.hash = '#/settings'; return; }
 
@@ -451,6 +456,93 @@
     }
   }
 
+  /* ---------- استيراد لستة السيشن من صورة ---------- */
+
+  var studentQuery = '';
+
+  function readImageForVision(file) {
+    return new Promise(function (resolve, reject) {
+      if (!window.Photo || !Photo.isImage(file)) { reject(new Error('notimage')); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var max = 1600;
+        var scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+        var w = Math.max(1, Math.round((img.width || 1) * scale));
+        var h = Math.max(1, Math.round((img.height || 1) * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+        var out = canvas.toDataURL('image/jpeg', 0.85);
+        resolve({ mimeType: 'image/jpeg', base64: out.split(',')[1] });
+      };
+      img.onerror = function () {
+        try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+        reject(new Error('badimage'));
+      };
+      img.src = url;
+    });
+  }
+
+  async function importFromFiles(files, dateISO) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length || !dateISO) return;
+    var tutor = Store.getTutor();
+    if (!tutor.apiKey) { toast(t('toastAddKey'), true); location.hash = '#/settings'; return; }
+    var dayEl = document.querySelector('[data-drop="' + dateISO + '"]');
+    var btn = dayEl ? dayEl.querySelector('[data-action="import-open"]') : null;
+    var label = Store.formatLong(Store.fromISO(dateISO));
+
+    clearGenError();
+    busy(btn, true, t('importReading'));
+    showGenStatus(btn);
+    try {
+      var images = [];
+      for (var i = 0; i < list.length; i++) images.push(await readImageForVision(list[i]));
+      var rows = await Gemini.extractRoster({
+        apiKey: tutor.apiKey,
+        model: tutor.model,
+        images: images,
+        dateLabel: label
+      }, {
+        onNote: function (kind) {
+          if (kind === 'thinking-fallback') showGenStatus(btn, t('genThinkingFallback'));
+        }
+      });
+      clearGenStatus();
+      if (!rows || !rows.length) { toast(t('importEmpty'), true); return; }
+      ImportView.open(rows, dateISO, { dateLabel: label });
+    } catch (e) {
+      if (e && e.message === 'notimage') { toast(t('photoBad'), true); return; }
+      showGenError(btn, e, 'data-import="' + dateISO + '"');
+    } finally {
+      busy(btn, false);
+    }
+  }
+
+  function saveImport(dateISO) {
+    var rows = ImportView.collect();
+    var valid = rows.filter(function (r) { return r.valid; });
+    if (!valid.length) { toast(t('importNone'), true); return; }
+    var added = 0;
+    var full = 0;
+    valid.forEach(function (r) {
+      var entry = Store.addEntry(dateISO, r.studentName, r.studentId, {
+        lessonCode: r.lessonCode,
+        lessonTitle: r.lessonTitle,
+        language: r.language,
+        scheduledTime: r.scheduledTime
+      });
+      if (entry) added += 1;
+      else full += 1;
+    });
+    ImportView.close();
+    toast(full ? t('importSavedSome', { n: added, max: Store.MAX_PER_DAY }) : t('importSaved', { n: added }));
+    route();
+  }
+
   function captureSetupDraft() {
     var form = document.getElementById('setup-form');
     if (!form) return;
@@ -479,6 +571,37 @@
     if (action === 'set-theme') {
       captureSetupDraft();
       I18N.setTheme(I18N.getTheme() === 'dark' ? 'light' : 'dark');
+      route();
+      return;
+    }
+
+    if (action === 'import-open') {
+      var importDay = el.closest('[data-drop]');
+      var importInput = importDay ? importDay.querySelector('.import-input') : null;
+      if (importInput) { importInput.value = ''; importInput.click(); }
+      return;
+    }
+
+    if (action === 'import-cancel') {
+      ImportView.close();
+      return;
+    }
+
+    if (action === 'imp-remove') {
+      ImportView.removeRow(el);
+      return;
+    }
+
+    if (action === 'import-save') {
+      saveImport(el.dataset.date);
+      return;
+    }
+
+    if (action === 'detach-week') {
+      var weekKey = el.dataset.week;
+      if (!window.confirm(t('inheritConfirm'))) return;
+      Store.detachWeek(weekKey);
+      toast(t('inheritDone'));
       route();
       return;
     }
@@ -554,6 +677,14 @@
       Gemini.abort();
       clearGenStatus();
       toast(t('genCancelled'));
+      return;
+    }
+
+    if (action === 'gen-retry' && el.dataset.import) {
+      var retryDay = document.querySelector('[data-drop="' + el.dataset.import + '"]');
+      var retryInput = retryDay ? retryDay.querySelector('.import-input') : null;
+      clearGenError();
+      if (retryInput) { retryInput.value = ''; retryInput.click(); }
       return;
     }
 
@@ -642,7 +773,44 @@
     }
   });
 
+  /* سحب صورة على كارت اليوم */
+  document.addEventListener('dragover', function (ev) {
+    var dayEl = ev.target.closest ? ev.target.closest('[data-drop]') : null;
+    if (!dayEl) return;
+    ev.preventDefault();
+    dayEl.classList.add('is-drop');
+  });
+
+  document.addEventListener('dragleave', function (ev) {
+    var dayEl = ev.target.closest ? ev.target.closest('[data-drop]') : null;
+    if (dayEl) dayEl.classList.remove('is-drop');
+  });
+
+  document.addEventListener('drop', function (ev) {
+    var dayEl = ev.target.closest ? ev.target.closest('[data-drop]') : null;
+    if (!dayEl) return;
+    ev.preventDefault();
+    dayEl.classList.remove('is-drop');
+    var dt = ev.dataTransfer;
+    if (!dt || !dt.files || !dt.files.length) return;
+    importFromFiles(dt.files, dayEl.getAttribute('data-drop'));
+  });
+
   document.addEventListener('input', function (ev) {
+    if (ev.target && ev.target.id === 'student-search') {
+      studentQuery = ev.target.value;
+      var results = document.getElementById('students-results');
+      var countEl = document.getElementById('search-count');
+      var list = Store.searchStudents(studentQuery);
+      if (results) {
+        results.innerHTML = list.length
+          ? Views.studentsGrid('#/student/', list)
+          : '<div class="card empty">' + Views.esc(t('searchNone')) + '</div>';
+      }
+      if (countEl) countEl.textContent = t('searchCount', { n: list.length });
+      return;
+    }
+
     var errForm = ev.target.closest && ev.target.closest('form');
     if (errForm) {
       var errBox = errForm.querySelector('.error-text');
@@ -772,6 +940,14 @@
 
   document.addEventListener('change', function (ev) {
     var input = ev.target;
+    if (input && input.classList && input.classList.contains('import-input')) {
+      var importDate = input.getAttribute('data-date');
+      var files = input.files;
+      importFromFiles(files, importDate);
+      input.value = '';
+      return;
+    }
+
     if (input && input.classList && input.classList.contains('photo-input')) {
       var studentId = input.getAttribute('data-student');
       var picked = input.files && input.files[0];
