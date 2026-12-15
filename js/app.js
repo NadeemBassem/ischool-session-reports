@@ -526,7 +526,6 @@
       var entry = Store.addEntry(dateISO, r.studentName, r.studentId, {
         lessonCode: r.lessonCode,
         lessonTitle: r.lessonTitle,
-        language: r.language,
         scheduledTime: r.scheduledTime
       });
       if (entry) added += 1;
