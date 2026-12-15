@@ -317,6 +317,7 @@
 
   function clearGenStatus() {
     if (genTick) { clearInterval(genTick); genTick = null; }
+    genNote = '';
     var box = document.getElementById('gen-status');
     if (box && box.parentNode) box.parentNode.removeChild(box);
   }
@@ -326,7 +327,23 @@
     if (box && box.parentNode) box.parentNode.removeChild(box);
   }
 
+  var genStarted = 0;
+  var genNote = '';
+
+  function paintGen() {
+    var el = document.querySelector('#gen-status .gen-text');
+    if (!el) return;
+    var secs = Math.round((Date.now() - genStarted) / 1000);
+    var line = t('genElapsed').replace('{n}', secs);
+    if (Date.now() - genStarted >= (Gemini.SLOW_AFTER_MS || 25000)) line += ' ' + t('genSlow');
+    if (genNote) line += ' ' + genNote;
+    el.textContent = line;
+  }
+
   function showGenStatus(btn, note) {
+    if (note !== undefined) genNote = note;
+    var existing = document.getElementById('gen-status');
+    if (existing) { paintGen(); return; }
     clearGenStatus();
     if (!btn || !btn.parentNode) return;
     var box = document.createElement('div');
@@ -335,17 +352,21 @@
     box.innerHTML = '<span class="spinner"></span><span class="gen-text"></span>' +
       '<button class="btn btn-sm btn-ghost" type="button" data-action="gen-cancel">' + Views.esc(t('genCancel')) + '</button>';
     btn.insertAdjacentElement('afterend', box);
-    var textEl = box.querySelector('.gen-text');
-    var started = Date.now();
-    function paint() {
-      var secs = Math.round((Date.now() - started) / 1000);
-      var line = t('genElapsed').replace('{n}', secs);
-      if (Date.now() - started >= (Gemini.SLOW_AFTER_MS || 25000)) line += ' ' + t('genSlow');
-      if (note) line += ' ' + note;
-      textEl.textContent = line;
-    }
-    paint();
-    genTick = setInterval(paint, 500);
+    genStarted = Date.now();
+    if (note) genNote = note;
+    paintGen();
+    genTick = setInterval(paintGen, 500);
+  }
+
+  function modelSwitcher() {
+    var current = Store.getTutor().model;
+    return '<div class="gen-model-row">' +
+      '<span class="gen-model-label">' + Views.esc(t('genSwitchModel')) + '</span>' +
+      '<select class="input gen-model-select" data-gen-model>' +
+      Gemini.MODELS.map(function (m) {
+        return '<option value="' + m.id + '"' + (m.id === current ? ' selected' : '') + '>' + Views.esc(m.label) + '</option>';
+      }).join('') +
+      '</select></div>';
   }
 
   function showGenError(btn, err, attrs) {
@@ -360,7 +381,7 @@
       '<div class="gen-error-head">' + Views.esc(t('genErrorTitle')) + '</div>' +
       '<p class="gen-error-msg">' + Views.esc(msg) + '</p>' +
       (detail ? '<details class="gen-error-detail"><summary>' + Views.esc(t('genDetail')) + '</summary><code>' + Views.esc(detail) + '</code></details>' : '') +
-      '<p class="gen-error-hint">' + Views.esc(t('genHint')) + '</p>' +
+      (err && err.transient ? modelSwitcher() : '<p class="gen-error-hint">' + Views.esc(t('genHint')) + '</p>') +
       '<button class="btn btn-sm btn-primary" type="button" data-action="gen-retry" ' + (attrs || '') + '>' + Views.esc(t('genRetry')) + '</button>';
     btn.insertAdjacentElement('afterend', box);
   }
@@ -381,6 +402,9 @@
       var data = await Gemini.generate(entryContext(entry), {
         onNote: function (kind) {
           if (kind === 'thinking-fallback') showGenStatus(btn, t('genThinkingFallback'));
+        },
+        onRetry: function (info) {
+          showGenStatus(btn, t('genRetrying', { n: info.attempt, of: info.of }));
         }
       });
       var student = Store.findOrCreateStudent(entry.studentName, entry.studentId);
@@ -438,6 +462,9 @@
       }, {
         onNote: function (kind) {
           if (kind === 'thinking-fallback') showGenStatus(btn, t('genThinkingFallback'));
+        },
+        onRetry: function (info) {
+          showGenStatus(btn, t('genRetrying', { n: info.attempt, of: info.of }));
         }
       });
       report.notes = notes;
@@ -794,6 +821,16 @@
     var dt = ev.dataTransfer;
     if (!dt || !dt.files || !dt.files.length) return;
     importFromFiles(dt.files, dayEl.getAttribute('data-drop'));
+  });
+
+  document.addEventListener('change', function (ev) {
+    var sel = ev.target;
+    if (!sel || !sel.hasAttribute || !sel.hasAttribute('data-gen-model')) return;
+    Store.setTutor({ model: sel.value });
+    toast(t('modelSaved'));
+    var card = sel.closest('.gen-error');
+    var retry = card ? card.querySelector('[data-action="gen-retry"]') : null;
+    if (retry) retry.click();
   });
 
   document.addEventListener('input', function (ev) {
