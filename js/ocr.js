@@ -19,6 +19,11 @@
       .trim();
   }
 
+  /* أيقونة الكرة الأرضية جنب الاسم بتطلع @ أو . في آخر النص */
+  function stripEdges(text) {
+    return clean(text).replace(/^[@.\u00B7\u2022]+/, '').replace(/[@.\u00B7\u2022]+$/, '').replace(/\s+/g, ' ').trim();
+  }
+
   function hasArabic(s) { return /[\u0600-\u06FF]/.test(String(s || '')); }
   var LANG_RE = /\b(Arabic|English|عربي|عربى|انجليزي|إنجليزي|انجليزى)\b/gi;
 
@@ -189,7 +194,7 @@
       }
     }
 
-    var name = clean(nameLines.join(' '))
+    var name = stripEdges(nameLines.join(' '))
       .replace(new RegExp(ID_RE.source, 'g'), ' ')
       .replace(ID_BARE_RE, ' ')
       .replace(TIME_RE, ' ')
@@ -197,10 +202,12 @@
       .replace(new RegExp(CODE_RE.source, 'g'), ' ')
       .replace(/[|:]/g, ' ')
       .split(' ')
-      .filter(function (tok) { return /[A-Za-z\u0600-\u06FF]/.test(tok); })
+      .filter(function (tok) { return /[A-Za-z\u0600-\u06FF]/.test(tok) || /[Ss5]\s*[-\u2013]/.test(tok); })
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
+    name = stripEdges(name.replace(/@/g, ' '));
+    var combined = stripEdges([name, sid].filter(Boolean).join(' '));
 
     var conf = avgConf(lines);
     var reasons = [];
@@ -212,7 +219,8 @@
     return {
       lessonCode: code,
       lessonTitle: lessonTitle,
-      studentName: name,
+      studentName: combined || name,
+      nameOnly: name,
       studentId: sid,
       language: hasArabic(name) ? 'Arabic' : 'English',
       time: time,
